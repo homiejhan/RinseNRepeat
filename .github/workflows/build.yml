@@ -42,7 +42,9 @@ jobs:
             label: windows-x64
           - os: macos-latest
             label: macos-arm64
-          - os: ubuntu-latest
+          # A Linux app only runs where glibc is at least as new as where it was
+          # built, so build on the oldest Ubuntu GitHub offers, not the latest.
+          - os: ubuntu-22.04
             label: linux-x64
     runs-on: ${{ matrix.os }}
     steps:
@@ -74,6 +76,11 @@ jobs:
 
       - name: Build
         run: python build.py
+
+      - name: Check the Linux app's glibc requirement
+        if: runner.os == 'Linux'
+        # Keep in step with the Linux row in README.md and .github/release-notes.md.
+        run: python .github/scripts/glibc_check.py 2.35
 
       - name: Check the app starts
         shell: bash

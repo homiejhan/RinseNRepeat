@@ -21,7 +21,7 @@ Open the [Releases page](https://github.com/homiejhan/RinseNRepeat/releases) and
 | --- | --- |
 | Windows | `RinseNRepeat-…-windows-x64.exe` |
 | Mac with Apple silicon (M1 or newer) | `RinseNRepeat-…-macos-arm64.zip` |
-| Linux (X11) | `RinseNRepeat-…-linux-x64.tar.gz` |
+| Linux with X11 and glibc 2.35 or newer (Ubuntu 22.04, Debian 12, Fedora 36 or newer) | `RinseNRepeat-…-linux-x64.tar.gz` |
 
 The apps aren't signed, so your computer warns you the first time you open one:
 
