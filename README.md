@@ -1,1 +1,151 @@
 # RinseNRepeat
+
+Record your mouse clicks once, then let your computer replay them as many times as you like. RinseNRepeat is a small window that stays on top of everything else, with two buttons and two hotkeys:
+
+| Default key | Button | What it does |
+| --- | --- | --- |
+| **F5** | Record / Stop recording | Starts recording your clicks. Press again to stop and save. |
+| **F6** | Repeat / Stop repeating | Asks how many times to repeat and how long to wait between repetitions, then replays the recording. Press again to stop. |
+
+You can change both keys, and the defaults for repeating, under **⚙ Settings**.
+
+## Install and open
+
+RinseNRepeat runs on Windows, macOS and Linux. It needs [Python 3.9 or newer](https://www.python.org/downloads/).
+
+### Windows
+
+1. Install Python from [python.org](https://www.python.org/downloads/). In the installer, tick **Add python.exe to PATH**.
+2. Download this repository (**Code → Download ZIP** on GitHub) and unzip it.
+3. Double-click **`RinseNRepeat.bat`**. The first time, it takes a minute to set itself up. After that it opens straight away.
+
+### macOS
+
+1. Install Python from [python.org](https://www.python.org/downloads/). (Homebrew's Python works too after `brew install python-tk`.)
+2. Download this repository (**Code → Download ZIP**) and unzip it.
+3. Double-click **`RinseNRepeat.command`**. If macOS won't open it, go to **System Settings → Privacy & Security** and click **Open Anyway**, or open Terminal, type `bash ` (with a space), drag the file into the window and press Return. Leave the Terminal window running while you use RinseNRepeat.
+4. Give it permission: open **System Settings → Privacy & Security**, and turn on **Terminal** under both **Accessibility** and **Input Monitoring**. Then quit RinseNRepeat and open it again. Without this, macOS hides your clicks and keys from it.
+5. On Mac keyboards F5 and F6 do other things by default, such as dictation or Do Not Disturb. Hold **fn** while pressing them, or pick other keys in Settings.
+
+### Linux
+
+You need an X11 desktop session. Wayland doesn't let apps watch the mouse and keyboard system-wide.
+
+```bash
+sudo apt install python3-tk python3-venv
+```
+
+```bash
+./RinseNRepeat.command
+```
+
+### A standalone app (optional)
+
+To get a single app that runs without Python installed, build it on the computer you'll use it on:
+
+```bash
+python -m pip install pyinstaller pynput
+```
+
+```bash
+python build.py
+```
+
+The app is in `dist/`: `RinseNRepeat.exe` on Windows, `RinseNRepeat.app` on macOS. On macOS, give the app itself the permissions in step 4 above.
+
+## Using it
+
+### Recording
+
+1. Press **F5** (or click **Record**). The dot turns red.
+2. Do your task: click wherever you need to, at your own pace.
+3. Press **F5** again (or click **Stop recording**).
+4. Name the recording, or click an existing one in the list to overwrite it. RinseNRepeat asks before replacing a recording. **Discard** throws it away.
+
+For every click, RinseNRepeat records:
+
+- where on the screen it was (x and y, in pixels from the top left corner),
+- when it happened, in seconds after you pressed F5,
+- whether it was a left or right click,
+- how long the button was held down.
+
+Clicks on RinseNRepeat's own window aren't recorded, so you can use its buttons without them ending up in your routine.
+
+### Repeating
+
+1. Pick a recording in the **Recording** list.
+2. Press **F6** (or click **Repeat**).
+3. Choose how many times to repeat it, or **Until I stop it**, and how many seconds to wait between repetitions. Press **Start**.
+4. To stop early, press **F6**, click **Stop repeating**, or move the mouse.
+
+Each repetition replays your clicks with the same timing you recorded them, including the wait between pressing F5 and your first click. The wait you choose is added after the last click of each repetition.
+
+## Settings
+
+Click **⚙ Settings** in the RinseNRepeat window.
+
+- **Hotkeys**: click **Change**, then press the key or combination you want, such as F9 or Ctrl+Alt+R. Esc cancels. Plain letters and the space bar aren't allowed, because you need those for typing.
+- **Also record mouse movement**: records the pointer's path as well as the clicks. Turn it on for routines that need hovering (menus that open when you point at them) or dragging. It's off by default.
+- **Repeat ___ times / until I stop it**, and **Wait between repetitions**: what the Start prompt fills in for you.
+- **Playback speed**: 1x replays at the speed you recorded. 2x is twice as fast, 0.5x half as fast.
+- **Skip the wait before the first click of each repetition**: starts each repetition with its first click, instead of waiting as long as you did after pressing F5.
+- **Stop repeating when I move the mouse**: on by default, so you can take back control at any moment.
+- **Keep RinseNRepeat on top of other windows** and **Opacity**: how the window floats over your work.
+- **Open folder**: shows where your recordings are saved.
+
+## Where things are saved
+
+| System | Folder |
+| --- | --- |
+| Windows | `%APPDATA%\RinseNRepeat` |
+| macOS | `~/Library/Application Support/RinseNRepeat` |
+| Linux | `~/.local/share/RinseNRepeat` |
+
+Each recording is a JSON file in the `recordings` folder, named after the recording:
+
+```json
+{
+  "format": 1,
+  "name": "Daily report",
+  "created": "2026-12-18T10:31:05",
+  "duration": 8.42,
+  "screen": [1920, 1080],
+  "clicks": [
+    { "time": 1.532, "x": 640, "y": 412, "button": "left", "hold": 0.084 },
+    { "time": 3.016, "x": 1210, "y": 96, "button": "right", "hold": 0.112 }
+  ],
+  "moves": []
+}
+```
+
+`time` is in seconds from the start of the recording, `x` and `y` are screen pixels, and `hold` is how many seconds the button stayed down. `moves` is filled only when mouse movement recording is on.
+
+The same folder holds `settings.json` and a log file, `rinsenrepeat.log`. Set the `RINSENREPEAT_HOME` environment variable to keep everything somewhere else.
+
+## Good to know
+
+- **RinseNRepeat replays positions, not what's on your screen.** Keep the windows you click in the same place, at the same size, with the same display resolution and scaling as when you recorded. If your screen size has changed since, the Start prompt warns you.
+- **Keep RinseNRepeat's window away from the spots your routine clicks.** It stays on top, so a replayed click that lands on it hits RinseNRepeat instead of what's underneath. Drag it to a corner.
+- **Typing and scrolling aren't recorded**, only left and right clicks (and movement, if you turn it on).
+- **On Windows, the hotkeys are used up by RinseNRepeat**, so pressing F5 to stop recording won't also reload your browser. On macOS and Linux the key still reaches the app you're in. If that gets in the way, pick a combination your apps don't use, like Ctrl+Alt+R.
+
+## Development
+
+```bash
+python -m pip install -e ".[test]"
+```
+
+```bash
+python -m pytest
+```
+
+| File | What it holds |
+| --- | --- |
+| `rinsenrepeat/app.py` | The floating window and what its buttons and hotkeys do |
+| `rinsenrepeat/dialogs.py` | The save, repeat and settings windows |
+| `rinsenrepeat/recorder.py` | Turns mouse events into a recording |
+| `rinsenrepeat/player.py` | Replays a recording on a background thread |
+| `rinsenrepeat/hotkeys.py` | Key names, hotkey parsing and matching |
+| `rinsenrepeat/storage.py` | Settings, recordings and where they live |
+
+Mouse and keyboard access goes through [pynput](https://pypi.org/project/pynput/). The window is Tkinter, which comes with Python.

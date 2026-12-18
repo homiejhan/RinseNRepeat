@@ -1,0 +1,23 @@
+[build-system]
+requires = ["setuptools>=61"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "rinsenrepeat"
+version = "1.0.0"
+description = "Record your mouse clicks once, then replay them as many times as you like."
+readme = "README.md"
+requires-python = ">=3.9"
+dependencies = ["pynput>=1.7.7"]
+
+[project.optional-dependencies]
+test = ["pytest"]
+
+[project.gui-scripts]
+rinsenrepeat = "rinsenrepeat.app:main"
+
+[tool.setuptools]
+packages = ["rinsenrepeat"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]

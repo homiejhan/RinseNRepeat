@@ -1,0 +1,110 @@
+import json
+
+import pytest
+
+from rinsenrepeat.storage import (Click, DEFAULT_SETTINGS, Move, Recording, RecordingStore,
+                                  check_name, clean_settings, load_settings, save_settings)
+
+
+def sample(name=""):
+    return Recording(
+        name=name,
+        clicks=[Click(1.5, 100, 200, "left", 0.08), Click(3.25, 640, 480, "right", 0.1)],
+        moves=[Move(1.0, 90, 190)],
+        duration=4.0,
+        created="2026-12-18T10:00:00",
+        screen=(1920, 1080),
+    )
+
+
+def test_settings_defaults_when_missing_or_corrupt(tmp_path):
+    assert load_settings(tmp_path / "nope.json") == DEFAULT_SETTINGS
+    bad = tmp_path / "bad.json"
+    bad.write_text("{not json")
+    assert load_settings(bad) == DEFAULT_SETTINGS
+
+
+def test_settings_round_trip(tmp_path):
+    path = tmp_path / "settings.json"
+    settings = dict(DEFAULT_SETTINGS, repeat_count=12, repeat_pause=2.5, repeat_forever=True,
+                    hotkeys={"record": "ctrl+alt+r", "repeat": "f6"}, window_position=[10, 20])
+    save_settings(path, settings)
+    loaded = load_settings(path)
+    assert loaded["repeat_count"] == 12
+    assert loaded["repeat_pause"] == 2.5
+    assert loaded["repeat_forever"] is True
+    assert loaded["hotkeys"] == {"record": "ctrl+alt+r", "repeat": "f6"}
+    assert loaded["window_position"] == [10, 20]
+
+
+def test_settings_reject_bad_values():
+    cleaned = clean_settings({
+        "repeat_count": 0, "repeat_pause": -1, "playback_speed": "fast", "opacity": 7,
+        "always_on_top": "yes", "repeat_forever": 1,
+        "hotkeys": {"record": "ctrl", "repeat": "nonsense+keys+here"},
+    })
+    for key in ("repeat_count", "repeat_pause", "playback_speed", "opacity",
+                "always_on_top", "repeat_forever", "hotkeys"):
+        assert cleaned[key] == DEFAULT_SETTINGS[key], key
+
+
+def test_settings_refuse_two_actions_on_one_key():
+    cleaned = clean_settings({"hotkeys": {"record": "f6", "repeat": "f6"}})
+    assert cleaned["hotkeys"] == DEFAULT_SETTINGS["hotkeys"]
+
+
+def test_recording_json_format(tmp_path):
+    store = RecordingStore(tmp_path)
+    store.save(sample(), "Daily report")
+    data = json.loads((tmp_path / "Daily report.json").read_text())
+    assert data["format"] == 1
+    assert data["name"] == "Daily report"
+    assert data["clicks"][0] == {"time": 1.5, "x": 100, "y": 200, "button": "left", "hold": 0.08}
+    assert data["clicks"][1]["button"] == "right"
+    assert data["moves"] == [{"time": 1.0, "x": 90, "y": 190}]
+    assert data["screen"] == [1920, 1080]
+
+
+def test_recording_round_trip(tmp_path):
+    store = RecordingStore(tmp_path)
+    store.save(sample(), "Routine")
+    loaded = store.load("Routine")
+    assert loaded.clicks == sample().clicks
+    assert loaded.moves == sample().moves
+    assert loaded.screen == (1920, 1080)
+    assert loaded.length == pytest.approx(3.35)
+
+
+def test_names_newest_first_and_find_ignores_case(tmp_path):
+    import os
+    import time
+
+    store = RecordingStore(tmp_path)
+    store.save(sample(), "First")
+    store.save(sample(), "Second")
+    old = time.time() - 100
+    os.utime(tmp_path / "First.json", (old, old))
+    assert store.names() == ["Second", "First"]
+    assert store.find("second") == "Second"
+    assert store.find("third") is None
+
+
+def test_overwrite_replaces_existing(tmp_path):
+    store = RecordingStore(tmp_path)
+    store.save(sample(), "Routine")
+    newer = Recording(clicks=[Click(0.5, 1, 2, "left", 0.05)])
+    store.save(newer, "routine")   # same name, different case
+    assert len(store.names()) == 1
+    assert len(store.load(store.names()[0]).clicks) == 1
+
+
+def test_check_name():
+    assert check_name("  my   routine ") == "my routine"
+    for bad in ["", "   ", "a/b", "what?", "con", "LPT1.txt", ".hidden", "trailing.", "x" * 81]:
+        with pytest.raises(ValueError):
+            check_name(bad)
+
+
+def test_from_dict_rejects_bad_buttons():
+    with pytest.raises(ValueError):
+        Recording.from_dict({"clicks": [{"time": 1, "x": 1, "y": 1, "button": "middle"}]})
