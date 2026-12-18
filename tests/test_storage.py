@@ -108,3 +108,31 @@ def test_check_name():
 def test_from_dict_rejects_bad_buttons():
     with pytest.raises(ValueError):
         Recording.from_dict({"clicks": [{"time": 1, "x": 1, "y": 1, "button": "middle"}]})
+
+
+def click(**changes):
+    return dict({"time": 1, "x": 1, "y": 1, "button": "left"}, **changes)
+
+
+@pytest.mark.parametrize("data", [
+    [1, 2],                                     # not an object at all
+    {"clicks": "oops"},                         # a string, not a list
+    {"clicks": {"time": 1}},                    # one click, not a list of them
+    {"clicks": [1]},                            # a number where a click should be
+    {"clicks": [click(x=float("inf"))]},
+    {"clicks": [click(time=float("nan"))]},
+    {"clicks": [click(y=10 ** 400)]},           # too big to be a float
+    {"clicks": [click(hold=None)]},
+    {"clicks": [click()], "moves": ["here"]},
+])
+def test_from_dict_reports_damaged_files_as_value_errors(data):
+    # The app shows "can't be read" for ValueError; anything else stopped it from opening.
+    with pytest.raises(ValueError):
+        Recording.from_dict(data)
+
+
+def test_from_dict_tolerates_odd_optional_fields():
+    loaded = Recording.from_dict({"clicks": [click()], "moves": None,
+                                  "duration": float("inf"), "screen": "big"})
+    assert len(loaded.clicks) == 1 and loaded.moves == []
+    assert loaded.duration == 0.0 and loaded.screen is None
