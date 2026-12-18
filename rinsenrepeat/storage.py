@@ -15,6 +15,7 @@ from __future__ import annotations
 
 import copy
 import json
+import math
 import os
 import sys
 import tempfile
@@ -87,6 +88,16 @@ LIMITS = {
     "playback_speed": (0.1, 10.0),
     "opacity": (0.3, 1.0),
 }
+
+
+def _finite(value) -> bool:
+    """True for an int or float that is an ordinary number: not a bool, NaN or infinity."""
+    if isinstance(value, bool) or not isinstance(value, (int, float)):
+        return False
+    try:
+        return math.isfinite(value)
+    except OverflowError:  # an integer too big to be a float
+        return False
 
 
 def _number(value, low, high, integer=False):
@@ -194,16 +205,25 @@ class Recording:
 
     @classmethod
     def from_dict(cls, data: dict) -> "Recording":
+        """Read a recording's JSON. Anything wrong with it raises ValueError."""
         if not isinstance(data, dict):
             raise ValueError("not a recording")
 
         def num(value, what):
-            if isinstance(value, bool) or not isinstance(value, (int, float)) or value != value:
+            if not _finite(value):
                 raise ValueError("bad %s: %r" % (what, value))
             return value
 
+        def entries(what):
+            items = data.get(what)
+            if items is None:
+                return []
+            if not isinstance(items, list) or not all(isinstance(i, dict) for i in items):
+                raise ValueError("bad %s: should be a list of objects" % what)
+            return items
+
         clicks = []
-        for item in data.get("clicks") or []:
+        for item in entries("clicks"):
             button = item.get("button")
             if button not in BUTTONS:
                 raise ValueError("bad button: %r" % (button,))
@@ -215,7 +235,7 @@ class Recording:
                 hold=max(0.0, float(num(item.get("hold", 0.0), "hold"))),
             ))
         moves = []
-        for item in data.get("moves") or []:
+        for item in entries("moves"):
             moves.append(Move(
                 time=max(0.0, float(num(item.get("time"), "time"))),
                 x=int(num(item.get("x"), "x")),
@@ -232,7 +252,7 @@ class Recording:
             name=str(data.get("name") or ""),
             clicks=clicks,
             moves=moves,
-            duration=float(duration) if isinstance(duration, (int, float)) else 0.0,
+            duration=float(duration) if _finite(duration) else 0.0,
             created=str(data.get("created") or ""),
             screen=tuple(screen) if screen else None,
         )
@@ -287,6 +307,7 @@ class RecordingStore:
         return None
 
     def load(self, name: str) -> Recording:
+        """Raises OSError if the file can't be read, ValueError if it isn't a recording."""
         with open(self._path(name), encoding="utf-8") as f:
             recording = Recording.from_dict(json.load(f))
         recording.name = name
