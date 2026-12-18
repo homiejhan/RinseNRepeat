@@ -1,8 +1,6 @@
 import threading
 import time
 
-import pytest
-
 from rinsenrepeat.player import MIN_HOLD, Player, build_timeline
 from rinsenrepeat.storage import Click, Move, Recording
 
@@ -71,6 +69,12 @@ def test_plays_clicks_in_place_the_right_number_of_times():
     assert done == [("finished", 3)]
 
 
+# The player never acts early, but a timed wait can end late when the computer
+# is busy: on GitHub's macOS runners a 30 ms wait ends up to 85 ms late. So the
+# timing tests are strict about early and allow this much for late.
+LATE = 0.15
+
+
 def test_keeps_recorded_timing():
     rec = quick([(0.0, 1, 1, "left"), (0.3, 2, 2, "left")])
     times = []
@@ -80,7 +84,7 @@ def test_keeps_recorded_timing():
     player = Player(rec, mouse, repeats=1)
     player.start()
     player.join(5)
-    assert times[1] - times[0] == pytest.approx(0.3, abs=0.06)
+    assert 0.29 <= times[1] - times[0] <= 0.3 + LATE
 
 
 def test_pause_between_repetitions():
@@ -91,13 +95,17 @@ def test_pause_between_repetitions():
     player = Player(rec, mouse, repeats=2, pause=0.4)
     player.start()
     player.join(5)
-    assert stamps[1] - stamps[0] == pytest.approx(0.4, abs=0.08)
+    # The first run ends when its click is let go, MIN_HOLD after the press; then
+    # the pause. Each of those two waits may end late.
+    assert 0.4 + MIN_HOLD <= stamps[1] - stamps[0] <= 0.4 + MIN_HOLD + 2 * LATE
 
 
 def test_runs_until_stopped_when_forever():
     rec = quick([(0.0, 1, 1, "left")])
     player, mouse, done = run_player(rec, repeats=None, pause=0.01)
-    time.sleep(0.3)
+    give_up = time.monotonic() + 5
+    while player.runs_done < 3 and time.monotonic() < give_up:
+        time.sleep(0.01)
     assert player.running
     player.stop()
     player.join(2)
