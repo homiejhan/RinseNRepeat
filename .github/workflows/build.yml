@@ -69,6 +69,49 @@ jobs:
       - name: Install dependencies
         run: python -m pip install -r requirements.txt pytest "pyinstaller>=6,<7"
 
+      - name: Measure timer precision (temporary)
+        if: runner.os == 'macOS'
+        continue-on-error: true
+        run: |
+          sysctl -a 2>/dev/null | grep -i coalesce || true
+          ps -o pid,ppid,stat,pri,nice,command -p $$ || true
+          python - <<'EOF'
+          import ctypes, ctypes.util, statistics, threading, time
+          lib = ctypes.CDLL(ctypes.util.find_library("System") or "/usr/lib/libSystem.B.dylib")
+          lib.qos_class_self.restype = ctypes.c_uint
+          NAMES = {0x21: "user-interactive", 0x19: "user-initiated", 0x15: "default",
+                   0x11: "utility", 0x09: "background", 0x00: "unspecified"}
+          qos = lambda: NAMES.get(lib.qos_class_self(), hex(lib.qos_class_self()))
+          print("main thread QoS:", qos())
+          def measure(label, setup=None):
+              result = {}
+              def run():
+                  if setup:
+                      setup()
+                  result["qos"] = qos()
+                  event, late = threading.Event(), []
+                  for _ in range(30):
+                      t = time.perf_counter()
+                      event.wait(0.03)
+                      late.append((time.perf_counter() - t - 0.03) * 1000)
+                  result["late"] = late
+              thread = threading.Thread(target=run)
+              thread.start()
+              thread.join()
+              late = result["late"]
+              print("%-30s thread QoS %-17s late by ms: median %6.1f  max %6.1f"
+                    % (label, result["qos"], statistics.median(late), max(late)))
+          interactive = lambda: lib.pthread_set_qos_class_self_np(0x21, 0)
+          measure("default thread")
+          measure("user-interactive thread", interactive)
+          import Foundation
+          options = Foundation.NSActivityUserInitiated | Foundation.NSActivityLatencyCritical
+          activity = Foundation.NSProcessInfo.processInfo().beginActivityWithOptions_reason_(
+              options, "timer check")
+          measure("latency-critical activity")
+          measure("activity + user-interactive", interactive)
+          EOF
+
       - name: Run tests
         run: python -m pytest -q
 
