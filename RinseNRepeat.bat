@@ -1,10 +1,13 @@
 @echo off
 rem Double-click to start RinseNRepeat on Windows.
 rem The first run sets it up, which needs Python 3.9 or newer and an internet connection.
-cd /d "%~dp0"
-if exist ".venv\Scripts\pythonw.exe" goto run
+cd /d "%~dp0" || exit /b 1
+rem Setup creates .venv\setup-complete once everything is installed. Without it,
+rem setup was cut short (say, the window was closed) and starts over from scratch.
+if exist ".venv\setup-complete" goto run
 
 echo Setting up RinseNRepeat (first run only)...
+if exist ".venv" rmdir /s /q .venv
 where py >nul 2>nul
 if %errorlevel%==0 (
     py -3 -m venv .venv
@@ -14,6 +17,7 @@ if %errorlevel%==0 (
 if not exist ".venv\Scripts\python.exe" goto nopython
 ".venv\Scripts\python.exe" -m pip install --disable-pip-version-check -q -r requirements.txt
 if errorlevel 1 goto failed
+type nul > ".venv\setup-complete"
 
 :run
 start "" ".venv\Scripts\pythonw.exe" run.py
