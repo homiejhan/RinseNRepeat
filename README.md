@@ -11,15 +11,35 @@ You can change both keys, and the defaults for repeating, under **⚙ Settings**
 
 ## Install and open
 
-RinseNRepeat runs on Windows, macOS and Linux. It needs [Python 3.9 or newer](https://www.python.org/downloads/).
+RinseNRepeat runs on Windows, macOS and Linux.
 
-### Windows
+### Download the app
+
+Open the [Releases page](https://github.com/homiejhan/RinseNRepeat/releases) and, under the latest release, download the file for your computer. It doesn't need Python.
+
+| Computer | File |
+| --- | --- |
+| Windows | `RinseNRepeat-…-windows-x64.exe` |
+| Mac with Apple silicon (M1 or newer) | `RinseNRepeat-…-macos-arm64.zip` |
+| Linux (X11) | `RinseNRepeat-…-linux-x64.tar.gz` |
+
+The apps aren't signed, so your computer warns you the first time you open one:
+
+- **Windows** says "Windows protected your PC". Click **More info**, then **Run anyway**.
+- **macOS** says it can't check the app for malware. Unzip it and move **RinseNRepeat** to Applications. Open it once and close the warning. Then go to **System Settings → Privacy & Security**, click **Open Anyway** next to RinseNRepeat, and confirm. In the same settings page, turn on **RinseNRepeat** under both **Accessibility** and **Input Monitoring**, then quit and reopen it. After updating to a new version, turn those two off and on again.
+- **Linux**: unpack it and run `./RinseNRepeat`.
+
+### Or run it with Python
+
+On an Intel Mac, or if you'd rather not run an unsigned app, run RinseNRepeat with [Python 3.9 or newer](https://www.python.org/downloads/) instead.
+
+#### Windows
 
 1. Install Python from [python.org](https://www.python.org/downloads/). In the installer, tick **Add python.exe to PATH**.
 2. Download this repository (**Code → Download ZIP** on GitHub) and unzip it.
 3. Double-click **`RinseNRepeat.bat`**. The first time, it takes a minute to set itself up. After that it opens straight away.
 
-### macOS
+#### macOS
 
 1. Install Python from [python.org](https://www.python.org/downloads/). (Homebrew's Python works too after `brew install python-tk`.)
 2. Download this repository (**Code → Download ZIP**) and unzip it.
@@ -27,7 +47,7 @@ RinseNRepeat runs on Windows, macOS and Linux. It needs [Python 3.9 or newer](ht
 4. Give it permission: open **System Settings → Privacy & Security**, and turn on **Terminal** under both **Accessibility** and **Input Monitoring**. Then quit RinseNRepeat and open it again. Without this, macOS hides your clicks and keys from it.
 5. On Mac keyboards F5 and F6 do other things by default, such as dictation or Do Not Disturb. Hold **fn** while pressing them, or pick other keys in Settings.
 
-### Linux
+#### Linux
 
 You need an X11 desktop session. Wayland doesn't let apps watch the mouse and keyboard system-wide.
 
@@ -39,9 +59,9 @@ sudo apt install python3-tk python3-venv
 ./RinseNRepeat.command
 ```
 
-### A standalone app (optional)
+#### Build the app yourself
 
-To get a single app that runs without Python installed, build it on the computer you'll use it on:
+To make your own copy of the downloadable app, for example for an Intel Mac, build it on the computer you'll use it on:
 
 ```bash
 python -m pip install pyinstaller pynput
@@ -51,7 +71,7 @@ python -m pip install pyinstaller pynput
 python build.py
 ```
 
-The app is in `dist/`: `RinseNRepeat.exe` on Windows, `RinseNRepeat.app` on macOS. On macOS, give the app itself the permissions in step 4 above.
+The app is in `dist/`: `RinseNRepeat.exe` on Windows, `RinseNRepeat.app` on macOS and `RinseNRepeat` on Linux. On macOS, give the app itself the permissions in step 4 above.
 
 ## Using it
 
@@ -149,3 +169,12 @@ python -m pytest
 | `rinsenrepeat/storage.py` | Settings, recordings and where they live |
 
 Mouse and keyboard access goes through [pynput](https://pypi.org/project/pynput/). The window is Tkinter, which comes with Python.
+
+### Publishing a release
+
+The **Build apps** workflow (`.github/workflows/build.yml`) builds the app on Windows, macOS and Linux, checks that each one starts, and attaches them to a GitHub Release.
+
+1. Set the new version in both `pyproject.toml` and `rinsenrepeat/__init__.py`, and merge that into `main`.
+2. On GitHub, open the **Actions** tab, pick **Build apps**, click **Run workflow**, tick **Publish a release** and click **Run workflow**. Pushing a tag named after the version, such as `v1.2.0`, does the same.
+
+The release is named after the version, such as `v1.2.0`. Running the workflow without ticking **Publish a release** builds the apps without publishing them: you can download them from the run's page. Pull requests that change how the app is built run the builds too.

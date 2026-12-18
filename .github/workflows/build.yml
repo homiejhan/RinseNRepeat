@@ -1,0 +1,129 @@
+name: Build apps
+
+# Builds the standalone RinseNRepeat app for Windows, macOS and Linux, checks
+# that each one starts, and can publish them as a GitHub Release.
+#
+# To publish a release, first set the new version in both pyproject.toml and
+# rinsenrepeat/__init__.py. Then either open the Actions tab, pick "Build apps",
+# click "Run workflow" and tick "Publish a release", or push a tag named after
+# the version (git tag v1.2.0, then git push origin v1.2.0).
+#
+# Pull requests that change how the app is built run the builds without
+# publishing anything.
+
+on:
+  push:
+    tags: ["v*"]
+  pull_request:
+    paths:
+      - ".github/workflows/build.yml"
+      - ".github/scripts/**"
+      - "build.py"
+      - "pyproject.toml"
+      - "requirements.txt"
+  workflow_dispatch:
+    inputs:
+      publish:
+        description: "Publish a release with the built apps"
+        type: boolean
+        default: false
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    name: Build (${{ matrix.label }})
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - os: windows-latest
+            label: windows-x64
+          - os: macos-latest
+            label: macos-arm64
+          - os: ubuntu-latest
+            label: linux-x64
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Check the version
+        id: version
+        shell: bash
+        run: python .github/scripts/version.py >> "$GITHUB_OUTPUT"
+
+      - name: Install Linux packages
+        if: runner.os == 'Linux'
+        run: |
+          sudo apt-get update -q
+          sudo apt-get install -y -q --no-install-recommends xvfb libtk8.6
+
+      - name: Check Tkinter
+        run: python -c "import tkinter; print('Tk', tkinter.Tcl().eval('info patchlevel'))"
+
+      - name: Install dependencies
+        run: python -m pip install -r requirements.txt pytest "pyinstaller>=6,<7"
+
+      - name: Run tests
+        run: python -m pytest -q
+
+      - name: Build
+        run: python build.py
+
+      - name: Check the app starts
+        shell: bash
+        run: |
+          case "$RUNNER_OS" in
+            Windows) python .github/scripts/smoke_test.py dist/RinseNRepeat.exe ;;
+            macOS)   python .github/scripts/smoke_test.py dist/RinseNRepeat.app/Contents/MacOS/RinseNRepeat ;;
+            Linux)   xvfb-run -a python .github/scripts/smoke_test.py dist/RinseNRepeat ;;
+          esac
+
+      - name: Package
+        shell: bash
+        run: |
+          name="RinseNRepeat-${{ steps.version.outputs.version }}-${{ matrix.label }}"
+          mkdir out
+          case "$RUNNER_OS" in
+            Windows) cp dist/RinseNRepeat.exe "out/$name.exe" ;;
+            macOS)   ditto -c -k --keepParent dist/RinseNRepeat.app "out/$name.zip" ;;
+            Linux)   tar -czf "out/$name.tar.gz" -C dist RinseNRepeat ;;
+          esac
+          ls -l out
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: ${{ matrix.label }}
+          path: out/*
+          if-no-files-found: error
+
+  release:
+    name: Publish release
+    needs: build
+    if: github.ref_type == 'tag' || (github.event_name == 'workflow_dispatch' && inputs.publish)
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/download-artifact@v4
+        with:
+          path: out
+          merge-multiple: true
+
+      - name: Publish
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          version=$(python3 .github/scripts/version.py | sed 's/^version=//')
+          ls -l out
+          gh release create "v$version" out/* \
+            --title "RinseNRepeat $version" \
+            --notes-file .github/release-notes.md \
+            --target "$GITHUB_SHA"
