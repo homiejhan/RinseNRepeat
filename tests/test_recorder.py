@@ -49,13 +49,27 @@ def test_nothing_recorded_when_not_started():
     assert rec.stop().clicks == []
 
 
+def test_records_where_the_button_was_let_go():
+    clock = Clock()
+    rec = Recorder(clock)
+    rec.start()
+    rec.on_click(100, 100, "left", True)
+    clock.now += 0.3
+    rec.on_click(200.4, 149.6, "left", False)   # dragged, then let go here
+    click = rec.stop().clicks[0]
+    assert (click.x, click.y) == (100, 100)
+    assert (click.release_x, click.release_y) == (200, 150)
+
+
 def test_button_held_at_stop_gets_hold_until_stop():
     clock = Clock()
     rec = Recorder(clock)
     rec.start()
     rec.on_click(1, 1, "left", True)
     clock.now += 0.7
-    assert rec.stop().clicks[0].hold == 0.7
+    click = rec.stop().clicks[0]
+    assert click.hold == 0.7
+    assert click.release_x is None and click.release_y is None   # never let go
 
 
 def test_moves_are_throttled_and_trimmed_after_last_click():

@@ -25,8 +25,8 @@ _ORDER = {"release": 0, "move": 1, "press": 2}
 class Step:
     time: float
     kind: str               # "move", "press" or "release"
-    x: int = 0
-    y: int = 0
+    x: Optional[int] = 0    # a release with no position lets go wherever the pointer is
+    y: Optional[int] = 0
     button: str = ""
 
     def sort_key(self):
@@ -47,7 +47,7 @@ def build_timeline(recording: Recording, speed: float = 1.0,
         down = (click.time - offset) / speed
         up = max((click.time + click.hold - offset) / speed, down + MIN_HOLD)
         steps.append(Step(down, "press", click.x, click.y, click.button))
-        steps.append(Step(up, "release", click.x, click.y, click.button))
+        steps.append(Step(up, "release", click.release_x, click.release_y, click.button))
     steps.sort(key=Step.sort_key)
     return steps
 
@@ -179,6 +179,8 @@ class Player:
                 self.mouse.press(step.button, self._click_count(step))
                 self._held.add(step.button)
             elif step.button in self._held:
+                if step.x is not None and step.y is not None:
+                    self._move(step.x, step.y)  # let go where it was let go when recorded
                 self.mouse.release(step.button)
                 self._held.discard(step.button)
         return True

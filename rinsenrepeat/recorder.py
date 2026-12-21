@@ -1,4 +1,4 @@
-"""Recording clicks: where, when, which button, and how long it was held."""
+"""Recording clicks: where, when, which button, how long it was held and where it was let go."""
 
 from __future__ import annotations
 
@@ -83,6 +83,7 @@ class Recorder:
                 if held is not None:
                     click, pressed_at = held
                     click.hold = round(max(0.0, t - pressed_at), 3)
+                    click.release_x, click.release_y = int(round(x)), int(round(y))
 
     def on_move(self, x, y) -> None:
         with self._lock:

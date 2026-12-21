@@ -168,6 +168,15 @@ class Click:
     y: int
     button: str     # "left" or "right"
     hold: float = 0.0  # seconds the button was held down
+    # Where the button was let go, if known (older recordings don't say).
+    release_x: Optional[int] = None
+    release_y: Optional[int] = None
+
+    def to_dict(self) -> dict:
+        data = asdict(self)
+        if self.release_x is None or self.release_y is None:
+            del data["release_x"], data["release_y"]
+        return data
 
 
 @dataclass
@@ -199,7 +208,7 @@ class Recording:
             "created": self.created,
             "duration": round(self.duration, 3),
             "screen": list(self.screen) if self.screen else None,
-            "clicks": [asdict(c) for c in self.clicks],
+            "clicks": [c.to_dict() for c in self.clicks],
             "moves": [asdict(m) for m in self.moves],
         }
 
@@ -227,12 +236,20 @@ class Recording:
             button = item.get("button")
             if button not in BUTTONS:
                 raise ValueError("bad button: %r" % (button,))
+            release_x, release_y = item.get("release_x"), item.get("release_y")
+            if (release_x is None) != (release_y is None):
+                raise ValueError("bad release position: needs both release_x and release_y")
+            if release_x is not None:
+                release_x = int(num(release_x, "release_x"))
+                release_y = int(num(release_y, "release_y"))
             clicks.append(Click(
                 time=max(0.0, float(num(item.get("time"), "time"))),
                 x=int(num(item.get("x"), "x")),
                 y=int(num(item.get("y"), "y")),
                 button=button,
                 hold=max(0.0, float(num(item.get("hold", 0.0), "hold"))),
+                release_x=release_x,
+                release_y=release_y,
             ))
         moves = []
         for item in entries("moves"):

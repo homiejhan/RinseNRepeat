@@ -124,11 +124,28 @@ def click(**changes):
     {"clicks": [click(y=10 ** 400)]},           # too big to be a float
     {"clicks": [click(hold=None)]},
     {"clicks": [click()], "moves": ["here"]},
+    {"clicks": [click(release_x=5)]},           # only half a release position
+    {"clicks": [click(release_x=float("inf"), release_y=5)]},
 ])
 def test_from_dict_reports_damaged_files_as_value_errors(data):
     # The app shows "can't be read" for ValueError; anything else stopped it from opening.
     with pytest.raises(ValueError):
         Recording.from_dict(data)
+
+
+def test_release_position_round_trip(tmp_path):
+    store = RecordingStore(tmp_path)
+    store.save(Recording(clicks=[Click(1.0, 10, 20, "left", 0.3, release_x=90, release_y=25)]), "Drag")
+    saved = json.loads((tmp_path / "Drag.json").read_text())["clicks"][0]
+    assert (saved["release_x"], saved["release_y"]) == (90, 25)
+    loaded = store.load("Drag").clicks[0]
+    assert (loaded.release_x, loaded.release_y) == (90, 25)
+
+
+def test_older_recordings_have_no_release_position():
+    loaded = Recording.from_dict({"clicks": [click()]})
+    assert loaded.clicks[0].release_x is None and loaded.clicks[0].release_y is None
+    assert "release_x" not in loaded.to_dict()["clicks"][0]   # and saving doesn't add one
 
 
 def test_from_dict_tolerates_odd_optional_fields():
