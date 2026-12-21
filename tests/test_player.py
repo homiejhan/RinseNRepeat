@@ -69,6 +69,20 @@ def test_plays_clicks_in_place_the_right_number_of_times():
     assert done == [("finished", 3)]
 
 
+def test_lets_go_where_the_button_was_let_go():
+    drag = Click(0.0, 10, 20, "left", 0.05, release_x=80, release_y=90)
+    plain = Click(0.1, 30, 40, "left", 0.01)   # an older recording: no release position
+    timeline = build_timeline(Recording(clicks=[drag, plain]))
+    assert [(s.kind, s.x, s.y) for s in timeline] == [
+        ("press", 10, 20), ("release", 80, 90), ("press", 30, 40), ("release", None, None)]
+    player, mouse, done = run_player(Recording(clicks=[drag, plain]), repeats=1)
+    player.join(5)
+    assert [e for e in mouse.log if e[0] != "move"] == [
+        ("press", "left", (10, 20)), ("release", "left", (80, 90)),
+        ("press", "left", (30, 40)), ("release", "left", (30, 40))]
+    assert done == [("finished", 1)]
+
+
 # The player never acts early, but a timed wait can end late when the computer
 # is busy: on GitHub's macOS runners a 30 ms wait ends up to 85 ms late. So the
 # timing tests are strict about early and allow this much for late.

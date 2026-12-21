@@ -84,10 +84,13 @@ The app is in `dist/`: `RinseNRepeat.exe` on Windows, `RinseNRepeat.app` on macO
 
 For every click, RinseNRepeat records:
 
-- where on the screen it was (x and y, in pixels from the top left corner),
-- when it happened, in seconds after you pressed F5,
+- where on the screen you pressed the button (x and y, in pixels from the top left corner),
+- when, in seconds after you pressed F5,
 - whether it was a left or right click,
-- how long the button was held down.
+- how long the button was held down,
+- where you let go of it.
+
+So a drag replays from where you pressed to where you let go. Without movement recording (see Settings), the pointer jumps straight from one to the other.
 
 Clicks on RinseNRepeat's own window aren't recorded, so you can use its buttons without them ending up in your routine.
 
@@ -105,7 +108,7 @@ Each repetition replays your clicks with the same timing you recorded them, incl
 Click **⚙ Settings** in the RinseNRepeat window.
 
 - **Hotkeys**: click **Change**, then press the key or combination you want, such as F9 or Ctrl+Alt+R. Esc cancels. Plain letters and the space bar aren't allowed, because you need those for typing.
-- **Also record mouse movement**: records the pointer's path as well as the clicks. Turn it on for routines that need hovering (menus that open when you point at them) or dragging. It's off by default.
+- **Also record mouse movement**: records the pointer's path as well as the clicks. Turn it on for routines that need hovering (menus that open when you point at them), or drags that have to follow a path, such as drawing. It's off by default.
 - **Repeat ___ times / until I stop it**, and **Wait between repetitions**: what the Start prompt fills in for you.
 - **Playback speed**: 1x replays at the speed you recorded. 2x is twice as fast, 0.5x half as fast.
 - **Skip the wait before the first click of each repetition**: starts each repetition with its first click, instead of waiting as long as you did after pressing F5.
@@ -131,14 +134,14 @@ Each recording is a JSON file in the `recordings` folder, named after the record
   "duration": 8.42,
   "screen": [1920, 1080],
   "clicks": [
-    { "time": 1.532, "x": 640, "y": 412, "button": "left", "hold": 0.084 },
-    { "time": 3.016, "x": 1210, "y": 96, "button": "right", "hold": 0.112 }
+    { "time": 1.532, "x": 640, "y": 412, "button": "left", "hold": 0.084, "release_x": 640, "release_y": 412 },
+    { "time": 3.016, "x": 1210, "y": 96, "button": "left", "hold": 0.731, "release_x": 980, "release_y": 310 }
   ],
   "moves": []
 }
 ```
 
-`time` is in seconds from the start of the recording, `x` and `y` are screen pixels, and `hold` is how many seconds the button stayed down. `moves` is filled only when mouse movement recording is on.
+`time` is in seconds from the start of the recording, `x` and `y` are screen pixels, and `hold` is how many seconds the button stayed down. `release_x` and `release_y` are where the button was let go: the second click above is a drag. Recordings made before RinseNRepeat saved that don't have them, and replay lets go wherever the pointer is. `moves` is filled only when mouse movement recording is on.
 
 The same folder holds `settings.json` and a log file, `rinsenrepeat.log`. Set the `RINSENREPEAT_HOME` environment variable to keep everything somewhere else.
 
