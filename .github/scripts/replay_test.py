@@ -107,9 +107,11 @@ def main() -> int:
             mouse.press("left")
             page.wait_for_timeout(80)
             mouse.release("left")
-        for x in (300, 700, 400):  # lets the page see where it is on the screen
-            mouse.move_to(left + x, top + 400)
+        for i in range(60):  # the page sees where it is once its window is up and the mouse moves
+            mouse.move_to(left + (300, 700, 400)[i % 3], top + 400)
             page.wait_for_timeout(150)
+            if i >= 2 and page.evaluate("testPage.recordings()"):
+                break
         print("focused:", page.evaluate("document.hasFocus()"))
         print("page says:", page.inner_text("#specs"), "|", page.evaluate("testPage.problem()") or "no problem")
         recordings = page.evaluate("testPage.recordings()")
