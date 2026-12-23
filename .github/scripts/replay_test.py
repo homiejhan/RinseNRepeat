@@ -52,16 +52,22 @@ def main() -> int:
     options = argparse.ArgumentParser()
     options.add_argument("--runs", type=int, default=2)
     options.add_argument("--screenshot")
+    options.add_argument("--webkit", action="store_true",
+                         help="use Safari's engine (python -m playwright install webkit)")
     options.add_argument("--ignore-timing", action="store_true",
                          help="for machines whose timers run late, such as GitHub's Macs")
     options = options.parse_args()
 
     chrome = os.environ.get("CHROME")
     with sync_playwright() as p:
-        browser = p.chromium.launch(
-            headless=False, args=["--window-position=0,40", "--window-size=1400,820"],
-            **({"executable_path": chrome} if chrome else {"channel": "chrome"}))
-        page = browser.new_page(no_viewport=True)
+        if options.webkit:
+            browser = p.webkit.launch(headless=False)
+            page = browser.new_page(viewport={"width": 1000, "height": 600})
+        else:
+            browser = p.chromium.launch(
+                headless=False, args=["--window-position=0,40", "--window-size=1400,820"],
+                **({"executable_path": chrome} if chrome else {"channel": "chrome"}))
+            page = browser.new_page(no_viewport=True)
         errors = []
         page.on("pageerror", lambda e: errors.append(str(e)))
         page.goto(PAGE.as_uri())

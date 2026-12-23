@@ -1,9 +1,11 @@
 import json
+import zipfile
 
 import pytest
 
 from rinsenrepeat.storage import (Click, DEFAULT_SETTINGS, Move, Recording, RecordingStore,
-                                  check_name, clean_settings, load_settings, save_settings)
+                                  check_name, clean_settings, load_settings, read_files,
+                                  save_settings)
 
 
 def sample(name=""):
@@ -153,3 +155,51 @@ def test_from_dict_tolerates_odd_optional_fields():
                                   "duration": float("inf"), "screen": "big"})
     assert len(loaded.clicks) == 1 and loaded.moves == []
     assert loaded.duration == 0.0 and loaded.screen is None
+
+
+def recording_json(x=5):
+    return json.dumps(Recording(clicks=[Click(0.1, x, 6, "left")]).to_dict())
+
+
+def test_adds_recordings_from_files_and_zips(tmp_path):
+    one = tmp_path / "One.json"
+    one.write_text(recording_json(1), encoding="utf-8")
+    pack = tmp_path / "pack.zip"
+    with zipfile.ZipFile(pack, "w", zipfile.ZIP_DEFLATED) as z:
+        z.writestr("folder/Two.json", recording_json(2))
+        z.writestr("__MACOSX/folder/._Two.json", "junk")
+        z.writestr("folder/readme.txt", "hello")
+    recordings, problems = read_files([str(one), str(pack)])
+    assert problems == []
+    store = RecordingStore(tmp_path / "recordings")
+    assert store.add(recordings) == ["One", "Two"]
+    assert sorted(store.names()) == ["One", "Two"]
+    assert store.load("Two").clicks[0].x == 2
+
+
+def test_adding_reports_files_it_cannot_use(tmp_path):
+    good, bad = tmp_path / "Good.json", tmp_path / "Bad.json"
+    good.write_text(recording_json(), encoding="utf-8")
+    bad.write_text('{"clicks": 3}', encoding="utf-8")
+    (tmp_path / "empty.zip").write_bytes(b"PK\x05\x06" + bytes(18))
+    (tmp_path / "broken.zip").write_bytes(b"not a zip")
+    (tmp_path / "Binary.json").write_bytes(b"\xff\xfe\x00")
+    recordings, problems = read_files(
+        [good, bad, tmp_path / "empty.zip", tmp_path / "broken.zip",
+         tmp_path / "Binary.json", tmp_path / "Missing.json"])
+    assert [r.name for r in recordings] == ["Good"]
+    assert [p.split(":")[0] for p in problems] == [
+        "Bad.json", "empty.zip", "broken.zip", "Binary.json", "Missing.json"]
+
+
+def test_a_zip_cannot_put_files_outside_the_folder(tmp_path):
+    pack = tmp_path / "pack.zip"
+    with zipfile.ZipFile(pack, "w") as z:
+        z.writestr("../../Outside.json", recording_json())
+        z.writestr("/etc/..\\Sneaky.json", recording_json())
+    recordings, problems = read_files([pack])
+    store = RecordingStore(tmp_path / "in" / "recordings")
+    assert store.add(recordings) == ["Outside"]
+    assert len(problems) == 1
+    assert [p.name for p in tmp_path.rglob("*.json")] == ["Outside.json"]
+    assert store.names() == ["Outside"]

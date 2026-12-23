@@ -19,9 +19,11 @@ import math
 import os
 import sys
 import tempfile
+import zipfile
+import zlib
 from dataclasses import asdict, dataclass, field
-from pathlib import Path
-from typing import List, Optional, Tuple
+from pathlib import Path, PurePosixPath
+from typing import Dict, List, Optional, Sequence, Tuple
 
 from . import hotkeys
 
@@ -298,6 +300,51 @@ def check_name(raw: str) -> str:
     return name
 
 
+MAX_FILE = 50_000_000  # bytes; hours of recorded mouse movement fit in this
+
+
+def read_files(paths: Sequence) -> Tuple[List[Recording], List[str]]:
+    """Read recordings from .json files and from .zip files holding them.
+
+    Returns the recordings, named after their files, and a line for each file
+    that couldn't be used. Nothing is saved or unpacked.
+    """
+    recordings: Dict[str, Recording] = {}
+    problems: List[str] = []
+
+    def take(filename: str, content: bytes) -> None:
+        try:
+            recording = Recording.from_dict(json.loads(content.decode("utf-8-sig")))
+            recording.name = check_name(PurePosixPath(filename).stem)
+        except (ValueError, RecursionError) as exc:
+            problems.append("%s: %s" % (filename, exc))
+        else:
+            recordings[recording.name.casefold()] = recording
+
+    for path in map(Path, paths):
+        try:
+            if path.suffix.lower() != ".zip":
+                if path.stat().st_size > MAX_FILE:
+                    raise ValueError("too big to be a recording")
+                take(path.name, path.read_bytes())
+                continue
+            with zipfile.ZipFile(path) as archive:
+                files = [i for i in archive.infolist() if i.filename.lower().endswith(".json")
+                         and not i.filename.startswith("__MACOSX/")]
+                if not files:
+                    raise ValueError("no recordings in it")
+                for info in files:
+                    name = PurePosixPath(info.filename).name
+                    if info.file_size > MAX_FILE:
+                        problems.append("%s: too big to be a recording" % name)
+                    else:
+                        take(name, archive.read(info))
+        except (OSError, ValueError, RuntimeError, NotImplementedError,
+                zipfile.BadZipFile, zlib.error) as exc:
+            problems.append("%s: %s" % (path.name, exc))
+    return list(recordings.values()), problems
+
+
 class RecordingStore:
     """The folder of recordings. A recording's name is its file name."""
 
@@ -342,6 +389,11 @@ class RecordingStore:
             if old.exists() and not old.samefile(self._path(name)):
                 old.unlink()
         return name
+
+    def add(self, recordings: Sequence[Recording]) -> List[str]:
+        """Save recordings from ``read_files``, listed in the order given."""
+        # The list shows the newest file first, so save the first one last.
+        return [self.save(r, r.name) for r in reversed(recordings)][::-1]
 
     def delete(self, name: str) -> None:
         path = self._path(name)

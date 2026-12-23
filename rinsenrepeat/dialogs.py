@@ -6,11 +6,12 @@ import os
 import subprocess
 import sys
 import tkinter as tk
-from tkinter import messagebox, ttk
-from typing import Callable, Dict, Optional
+from tkinter import filedialog, messagebox, ttk
+from typing import Callable, Dict, List, Optional
 
 from . import hotkeys
-from .storage import DEFAULT_SETTINGS, LIMITS, Recording, RecordingStore, check_name
+from .storage import (DEFAULT_SETTINGS, LIMITS, Recording, RecordingStore, check_name,
+                      read_files)
 
 ACTION_LABELS = {"record": "Record / stop recording", "repeat": "Start / stop repeating"}
 SPEEDS = [0.25, 0.5, 0.75, 1.0, 1.25, 1.5, 2.0, 3.0, 4.0]
@@ -328,11 +329,14 @@ class RepeatDialog(Dialog):
 class SettingsDialog(Dialog):
     """Hotkeys, recording and repeating options, and the window."""
 
-    def __init__(self, master, settings: dict, recordings_folder,
+    def __init__(self, master, settings: dict, store: RecordingStore,
                  capture: Callable[[Callable[[Optional[str]], None]], None],
                  cancel_capture: Callable[[], None],
+                 on_added: Callable[[List[str]], None],
                  on_done: Callable[[Optional[dict]], None]):
         super().__init__(master, "RinseNRepeat settings")
+        self.store = store
+        self.on_added = on_added
         self.on_done = on_done
         self._capture = capture
         self._cancel_capture = cancel_capture
@@ -434,10 +438,17 @@ class SettingsDialog(Dialog):
         row += 1
 
         heading("Files")
-        ttk.Label(body, text=str(recordings_folder), foreground=GREY, wraplength=300).grid(
-            row=row, column=0, columnspan=2, sticky="w")
-        ttk.Button(body, text="Open folder",
-                   command=lambda: open_folder(recordings_folder)).grid(row=row, column=2, sticky="e")
+        ttk.Label(body, text=str(store.folder), foreground=GREY, wraplength=400).grid(
+            row=row, column=0, columnspan=3, sticky="w")
+        row += 1
+        files = ttk.Frame(body)
+        files.grid(row=row, column=0, columnspan=3, sticky="w", pady=(6, 0))
+        ttk.Button(files, text="Add recordings…", command=self.add_recordings).pack(side="left")
+        ttk.Button(files, text="Open folder",
+                   command=lambda: open_folder(store.folder)).pack(side="left", padx=(8, 0))
+        row += 1
+        self.added = Message(body, GREY, wraplength=380, row=row, column=0, columnspan=3,
+                             sticky="w", pady=(6, 0))
         row += 1
 
         self.error = Message(body, RED, wraplength=380, row=row, column=0, columnspan=3,
@@ -500,6 +511,37 @@ class SettingsDialog(Dialog):
                 self.keys[action] = combo
                 self.error.set("")
         self._show_keys()
+
+    # -- files --------------------------------------------------------------
+
+    def add_recordings(self) -> None:
+        """Copy recordings in from .json files, or a .zip of them."""
+        paths = filedialog.askopenfilenames(
+            parent=self, title="Add recordings",
+            filetypes=[("Recordings", "*.json *.zip"), ("All files", "*")])
+        if not paths:
+            return
+        self.error.set("")
+        self.added.set("")
+        recordings, problems = read_files(paths)
+        taken = [name for name in (self.store.find(r.name) for r in recordings) if name]
+        if taken and not messagebox.askyesno(
+                "Replace recordings",
+                "You already have %s. Replace %s? The old one%s will be gone."
+                % (_list(taken), "it" if len(taken) == 1 else "them",
+                   "" if len(taken) == 1 else "s"),
+                icon="warning", parent=self):
+            return
+        try:
+            names = self.store.add(recordings)
+        except OSError as exc:
+            self.error.set("Couldn't save: %s" % exc)
+            return
+        if names:
+            self.added.set("Added %s." % _list(names))
+            self.on_added(names)
+        if problems:
+            self.error.set("Couldn't add " + "\n".join(problems[:4]))
 
     # -- the rest -----------------------------------------------------------
 
@@ -578,6 +620,14 @@ def hotkey_problem(combo: str) -> Optional[str]:
         return ("%s is needed for typing. Pick a function key (F1–F12) or add Ctrl or Alt."
                 % hotkeys.display(combo))
     return None
+
+
+def _list(names: List[str]) -> str:
+    """“A”, “B” and 3 more"""
+    shown = ["“%s”" % name for name in names[:3]]
+    if len(names) > 3:
+        shown = shown[:2] + ["%d more" % (len(names) - 2)]
+    return shown[0] if len(shown) == 1 else ", ".join(shown[:-1]) + " and " + shown[-1]
 
 
 def _bold():

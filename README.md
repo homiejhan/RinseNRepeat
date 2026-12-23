@@ -90,7 +90,7 @@ For every click, RinseNRepeat records:
 - how long the button was held down,
 - where you let go of it.
 
-So a drag replays from where you pressed to where you let go. Without movement recording (see Settings), the pointer jumps straight from one to the other.
+So a drag replays from where you pressed to where you let go. Without movement recording (see Settings), the pointer glides from one to the other in a straight line.
 
 Clicks on RinseNRepeat's own window aren't recorded, so you can use its buttons without them ending up in your routine.
 
@@ -114,6 +114,7 @@ Click **⚙ Settings** in the RinseNRepeat window.
 - **Skip the wait before the first click of each repetition**: starts each repetition with its first click, instead of waiting as long as you did after pressing F5.
 - **Stop repeating when I move the mouse**: on by default, so you can take back control at any moment.
 - **Keep RinseNRepeat on top of other windows** and **Opacity**: how the window floats over your work.
+- **Add recordings…**: copies in recordings from another computer, or from the [test page](#test-it-on-your-computer). Pick their `.json` files, or a `.zip` of them.
 - **Open folder**: shows where your recordings are saved.
 
 ## Where things are saved
@@ -145,6 +146,17 @@ Each recording is a JSON file in the `recordings` folder, named after the record
 
 The same folder holds `settings.json` and a log file, `rinsenrepeat.log`. Set the `RINSENREPEAT_HOME` environment variable to keep everything somewhere else.
 
+## Test it on your computer
+
+`test-page/RinseNRepeat-test-page.html` is a page with targets to click and drag. It reads your screen's size and where its window is, makes recordings that fit, and checks where every replayed click lands, and when. It works offline and is laid out for a Mac.
+
+1. Download the page and open it in Chrome or Safari. Make the window big, on your main display, at 100% zoom. Keep the RinseNRepeat window in the dashed box at the top right.
+2. Click **Download test recordings**. Don't move the browser window after this.
+3. In RinseNRepeat, open **⚙ Settings**, click **Add recordings…** and pick the zip you downloaded. Click **Cancel** to close Settings.
+4. Press **F6**, choose **Test all** and click **Start**. Take your hand off the mouse.
+
+The Results table fills in as each test ends. A miss of up to 3 pixels and timing within 60 milliseconds pass. To test recording as well, use **Your own**, explained at the bottom of the page.
+
 ## Good to know
 
 - **RinseNRepeat replays positions, not what's on your screen.** Keep the windows you click in the same place, at the same size, with the same display resolution and scaling as when you recorded. If your screen size has changed since, the Start prompt warns you.
@@ -172,6 +184,16 @@ python -m pytest
 | `rinsenrepeat/storage.py` | Settings, recordings and where they live |
 
 Mouse and keyboard access goes through [pynput](https://pypi.org/project/pynput/). The window is Tkinter, which comes with Python.
+
+The **Replay test** workflow (`.github/workflows/replay.yml`) opens the test page in Chrome on a Mac and on Linux, and replays its recordings with the real mouse. It runs when the player, the recordings' format or the page changes. To run it on your own computer, which takes over your mouse for a minute:
+
+```bash
+python -m pip install playwright pynput
+```
+
+```bash
+python .github/scripts/replay_test.py
+```
 
 ### Publishing a release
 
