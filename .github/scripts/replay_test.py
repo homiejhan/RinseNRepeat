@@ -1,0 +1,110 @@
+"""Replay the test page's recordings with the real mouse and check where they land.
+
+    python -m pip install playwright pynput
+    python .github/scripts/replay_test.py [--runs 2]
+
+Opens test-page/RinseNRepeat-test-page.html in Chrome, takes the recordings the
+page makes for this screen, saves and loads them as the app would, and replays
+them with the app's own player. It moves the mouse, so leave it alone meanwhile.
+Set CHROME to use a browser that isn't Google Chrome. On Linux, run it under
+xvfb-run -s "-screen 0 1440x900x24".
+"""
+
+import argparse
+import json
+import os
+import statistics
+import sys
+import tempfile
+import time
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parents[2]
+sys.path.insert(0, str(ROOT))
+
+from playwright.sync_api import sync_playwright  # noqa: E402
+
+from rinsenrepeat.player import Player, PynputMouse  # noqa: E402
+from rinsenrepeat.storage import Recording, RecordingStore  # noqa: E402
+
+PAGE = ROOT / "test-page" / "RinseNRepeat-test-page.html"
+NAMES = ["Clicks", "Buttons", "Drags", "Paths", "Fast clicks"]
+
+
+def pointer_lag(mouse) -> None:
+    """Print how long the system takes to report the pointer where it was just put."""
+    lags = []
+    for i in range(40):
+        x, y = 300 + (i % 2) * 400, 300 + (i % 4) * 60
+        started = time.perf_counter()
+        mouse._mouse.position = (x, y)
+        while time.perf_counter() - started < 0.5:
+            px, py = mouse._mouse.position
+            if abs(px - x) <= 1 and abs(py - y) <= 1:
+                break
+        lags.append((time.perf_counter() - started) * 1000)
+        time.sleep(0.02)
+    print("pointer lag: median %.2f ms, worst %.2f ms, at once %d of %d"
+          % (statistics.median(lags), max(lags), sum(l < 0.3 for l in lags), len(lags)))
+
+
+def main() -> int:
+    options = argparse.ArgumentParser()
+    options.add_argument("--runs", type=int, default=2)
+    options.add_argument("--screenshot")
+    options.add_argument("--ignore-timing", action="store_true",
+                         help="for machines whose timers run late, such as GitHub's Macs")
+    options = options.parse_args()
+
+    chrome = os.environ.get("CHROME")
+    with sync_playwright() as p:
+        browser = p.chromium.launch(
+            headless=False, args=["--window-position=0,40", "--window-size=1400,820"],
+            **({"executable_path": chrome} if chrome else {"channel": "chrome"}))
+        page = browser.new_page(no_viewport=True)
+        errors = []
+        page.on("pageerror", lambda e: errors.append(str(e)))
+        page.goto(PAGE.as_uri())
+        page.wait_for_timeout(1500)
+
+        mouse = PynputMouse()
+        pointer_lag(mouse)
+        for x in (300, 700, 400):  # lets the page see where it is on the screen
+            mouse.move_to(x, 500)
+            page.wait_for_timeout(150)
+        print("page says:", page.inner_text("#specs"), "|", page.evaluate("testPage.problem()") or "no problem")
+        recordings = page.evaluate("testPage.recordings()")
+        if not recordings:
+            print("FAILED: the page never saw the mouse")
+            return 1
+
+        store = RecordingStore(Path(tempfile.mkdtemp(prefix="rinsenrepeat-replay-")))
+        name = store.save(Recording.from_dict(json.loads(json.dumps(recordings[0]))), recordings[0]["name"])
+        ended = []
+        player = Player(store.load(name), mouse, repeats=options.runs, pause=1.0,
+                        on_done=lambda reason, runs: ended.append((reason, runs)))
+        player.start()
+        while player.running:
+            page.wait_for_timeout(200)
+        page.wait_for_timeout(1000)
+        runs = page.evaluate("testPage.runs()")
+        if options.screenshot:
+            page.screenshot(path=options.screenshot)
+        browser.close()
+
+    problems = ["page error: " + e for e in errors]
+    if ended != [("finished", options.runs)]:
+        problems.append("playback ended with %s %s" % (ended, player.error or ""))
+    if len(runs) != options.runs * len(NAMES):
+        problems.append("%d of %d tests were seen" % (len(runs), options.runs * len(NAMES)))
+    for run in runs:
+        wrong = [w for w in run["wrong"] if not (options.ignore_timing and "timing was off" in w)]
+        print("%-12s miss %4.1f px   timing %3d ms   %s"
+              % (NAMES[run["test"]], run["miss"], run["late"], "; ".join(run["wrong"]) or "pass"))
+        problems += ["%s: %s" % (NAMES[run["test"]], w) for w in wrong]
+    print("\n".join("FAILED: " + p for p in problems) or "OK")
+    return 1 if problems else 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

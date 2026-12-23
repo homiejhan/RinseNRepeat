@@ -1,0 +1,398 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>RinseNRepeat test page</title>
+<style>
+:root{color-scheme:light;--cyan:#12a5dc;--ink:#10151a;--paper:#fff;--magenta:#d6006c;--yellow:#ffd91a;--soft:#e4f4fb;--line:#b9d9e6}
+*{box-sizing:border-box;min-width:0}
+html,body{height:100%}
+body{margin:0;background:var(--cyan);color:var(--ink);font:15px/1.45 "Avenir Next",Avenir,"Segoe UI",system-ui,sans-serif;overflow:hidden}
+h1{font-size:32px;line-height:1.05;margin:0 0 8px;font-weight:700;letter-spacing:-.01em}
+h2{font-size:18px;line-height:1.2;margin:0 0 6px;font-weight:700}
+p{margin:0 0 8px}
+button{font:inherit;font-weight:600;color:var(--ink);background:var(--paper);border:2px solid var(--ink);border-radius:8px;min-height:40px;padding:6px 14px;cursor:pointer}
+button.main{background:var(--yellow);min-height:46px;width:100%;font-size:17px}
+button:focus-visible,a:focus-visible{outline:3px solid var(--magenta);outline-offset:2px}
+kbd{font:inherit;font-weight:700;border:1.5px solid var(--ink);border-radius:5px;padding:0 5px;background:var(--paper)}
+
+/* The board never scrolls or resizes, so a recording made here still fits a minute later. */
+#left{position:absolute;left:20px;top:16px;width:760px}
+header{height:112px}
+header p{font-size:15px;max-width:68ch;margin:0}
+#warn{font-weight:700;background:var(--paper);border-radius:6px;padding:4px 10px;margin-top:6px;display:inline-block}
+#warn:empty{display:none}
+#board{position:absolute;left:0;top:120px;width:760px;height:430px;background:var(--paper);user-select:none;-webkit-user-select:none;touch-action:none;cursor:crosshair;overflow:hidden}
+#marks,#stage,#hits{position:absolute;left:0;top:0;width:760px;height:430px}
+#marks,#hits{pointer-events:none}
+#stage>*{position:absolute}
+#under{position:absolute;left:0;top:558px;width:760px;height:calc(100vh - 582px);overflow-y:auto}#say{margin:0}
+.spot{width:64px;height:64px;margin:-32px 0 0 -32px;border-radius:50%;border:2px solid var(--ink);background:
+  linear-gradient(var(--ink),var(--ink)) 50% 50%/100% 1px no-repeat,linear-gradient(var(--ink),var(--ink)) 50% 50%/1px 100% no-repeat,var(--paper)}
+.spot.on{border-color:var(--cyan);box-shadow:inset 0 0 0 6px var(--soft),0 0 0 3px var(--cyan)}
+.name{transform:translateX(-50%);font-size:14px;font-weight:600;text-align:center;white-space:nowrap;pointer-events:none}
+.pad{position:absolute;top:374px;height:44px;width:112px;margin-left:-56px;border:2px solid var(--ink);border-radius:8px;font-size:14px;font-weight:600;display:grid;place-items:center;background:var(--soft)}
+.pad.on{background:var(--ink);color:var(--paper)}
+.card{width:120px;height:72px;margin:-36px 0 0 -60px;background:var(--yellow);border:2px solid var(--ink);border-radius:8px;display:grid;place-items:center;font-weight:700;cursor:grab}
+.bin{width:180px;height:120px;margin:-60px 0 0 -90px;border:3px dashed var(--ink);border-radius:12px;display:grid;place-items:center;font-weight:700}
+.bin.on{background:var(--soft);border:3px solid var(--cyan)}
+.menu{width:150px;height:44px;margin:-22px 0 0 -75px;background:var(--ink);color:var(--paper);border-radius:8px;display:grid;place-items:center;font-weight:600}
+.item{width:150px;height:44px;margin:-22px 0 0 -75px;background:var(--yellow);border:2px solid var(--ink);border-radius:8px;display:none;place-items:center;font-weight:600}
+.item.open{display:grid}
+input[type=range]{appearance:none;-webkit-appearance:none;width:600px;height:32px;margin:0;background:linear-gradient(var(--ink),var(--ink)) 50%/100% 4px no-repeat}
+input[type=range]::-webkit-slider-thumb{-webkit-appearance:none;width:28px;height:28px;border:0;border-radius:50%;background:var(--ink)}
+input[type=range]::-moz-range-thumb{width:28px;height:28px;border:0;border-radius:50%;background:var(--ink)}
+
+#park{position:absolute;right:20px;top:16px;left:800px;height:112px;border:2px dashed var(--ink);border-radius:10px;display:grid;place-content:center;text-align:center;font-weight:600;padding:8px}
+#side{position:absolute;left:800px;right:20px;top:136px;bottom:16px;background:var(--paper);overflow-y:auto;padding:16px 18px}
+ol{margin:10px 0 16px;padding-left:20px}li{margin-bottom:8px}
+.each{display:flex;flex-wrap:wrap;gap:2px 12px;font-size:14px;margin:6px 0 0}
+.each button{border:0;min-height:28px;padding:0;background:none;text-decoration:underline;font-weight:500}
+table{border-collapse:collapse;width:100%;font-size:14px;font-variant-numeric:tabular-nums}
+th{text-align:left;font-weight:600;border-bottom:2px solid var(--ink);padding:4px 6px 4px 0}
+td{border-bottom:1px solid var(--line);padding:6px 6px 6px 0}
+.ok{font-weight:700}.bad{font-weight:700;background:var(--magenta);color:#fff;border-radius:5px;padding:1px 7px}
+#log{list-style:none;padding:0;margin:8px 0 0}#log li{background:var(--paper);border-radius:6px;padding:4px 10px;margin:0 0 6px;font-size:14px}
+.row{display:flex;gap:8px;flex-wrap:wrap}
+#small{display:none;position:fixed;inset:0;background:var(--cyan);padding:32px;font-size:18px;z-index:5}
+@media(max-width:1179px),(max-height:565px){#small{display:block}}
+</style>
+</head>
+<body>
+<div id="left">
+  <header>
+    <h1>RinseNRepeat test page</h1>
+    <p id="specs">Move the mouse over this page so it can work out where it is on your screen.</p>
+    <div id="warn" role="status"></div>
+  </header>
+  <div id="board" aria-label="Test board">
+    <svg id="marks" viewBox="0 0 760 430" fill="none" stroke="#10151a"><path d="M8 24V8H24M736 8H752V24M8 406V422H24M736 422H752V406"/></svg>
+    <div id="stage"></div>
+    <div id="pads"></div>
+    <svg id="hits" viewBox="0 0 760 430"></svg>
+  </div>
+  <div id="under">
+    <p id="say">The replay presses the buttons along the bottom of the board to pick each test. You can leave them alone.</p>
+    <ul id="log" aria-live="polite"></ul>
+  </div>
+</div>
+
+<div id="park">Keep the RinseNRepeat window here,<br>off the white board</div>
+
+<div id="side">
+  <button class="main" id="get">Download test recordings</button>
+  <p id="made" style="margin:8px 0 0">They're made for this screen and for where this window is now, so set the window up first and don't move it afterwards.</p>
+  <div class="each" id="each"></div>
+  <ol>
+    <li>In RinseNRepeat, open <b>Settings</b> and click <b>Add recordings…</b>, then pick the zip. In version 1.0.2, click <b>Open folder</b>, unzip the download and drag the files in.</li>
+    <li>Press <kbd>fn</kbd> <kbd>F6</kbd> or click <b>Repeat</b>, choose <b>Test all</b> and press <b>Start</b>.</li>
+    <li>Take your hand off the mouse. Each run lasts about half a minute.</li>
+  </ol>
+  <h2>Results</h2>
+  <table><thead><tr><th>Test</th><th>Passed</th><th>Worst miss</th><th>Worst timing</th></tr></thead><tbody id="table"></tbody></table>
+  <div class="row" style="margin-top:12px"><button id="copy">Copy results</button><button id="clear">Clear results</button></div>
+  <h2 style="margin-top:18px">Test a recording of your own</h2>
+  <p>Press record in RinseNRepeat, click <b>Your own</b> on the board, do some clicks and drags there, then stop and save. Replay it: every run is compared with what you did.</p>
+</div>
+<div id="small"><h1>Make this window bigger</h1><p>The test board needs a window at least 1180 wide and 566 high inside the browser. On a Mac, hold Option and click the green button.</p></div>
+
+<script>
+{
+const $ = id => document.getElementById(id)
+const board = $('board'), stage = $('stage'), hits = $('hits')
+
+// ---- What each test does ---------------------------------------------------
+// Times are seconds after the test's button is pressed; positions are on the board.
+const click = (t, x, y, more = {}) => ({t, x, y, button: 'left', hold: 0.08, ...more})
+const MISS = 3, LATE = 60            // pixels and milliseconds a pass allows
+const SLIDER = {left: 80, top: 74, width: 600, thumb: 28}
+const sliderX = v => Math.round(SLIDER.left + SLIDER.thumb / 2 + v / 100 * (SLIDER.width - SLIDER.thumb))
+const wave = f => [Math.round(90 + 580 * f), Math.round(270 - 45 * Math.sin(f * Math.PI * 4))]
+const line = (t0, t1, a, b) => Array.from({length: Math.round((t1 - t0) / 0.02) + 1}, (_, i, all = Math.round((t1 - t0) / 0.02)) =>
+  ({t: t0 + (t1 - t0) * i / all, x: Math.round(a[0] + (b[0] - a[0]) * i / all), y: Math.round(a[1] + (b[1] - a[1]) * i / all)}))
+
+const FIVE = [[60, 70], [700, 70], [380, 190], [60, 310], [700, 310]]
+const TESTS = [
+  {name: 'Clicks', about: 'Six left clicks, corner to corner. Each should land on a cross.',
+   clicks: [...FIVE, [380, 190]].map(([x, y], i) => click(0.8 + i * 0.5, x, y)),
+   draw: () => FIVE.map(p => spot(...p)).join('')},
+  {name: 'Buttons', about: 'A right click, a double click, two slow clicks that must not count as a double click, and a one-second press.',
+   clicks: [click(0.8, 110, 180, {button: 'right'}), click(1.6, 290, 180, {hold: 0.06}), click(1.75, 290, 180, {hold: 0.06}),
+            click(2.8, 470, 180), click(4.0, 470, 180), click(4.8, 650, 180, {hold: 1})],
+   draw: () => [[110, 'Right click'], [290, 'Double click'], [470, 'Two slow clicks'], [650, 'Hold for 1 second']]
+     .map(([x, label]) => spot(x, 180) + name(x, 224, label)).join(''),
+   check: run => [
+     [run.menus === 1, 'the right click opened ' + (run.menus || 'no') + ' menu' + (run.menus > 1 ? 's' : '')],
+     [run.doubles.some(x => Math.abs(x - 290) < 32), "the double click wasn't seen as one"],
+     [!run.doubles.some(x => Math.abs(x - 470) < 32), 'two slow clicks were seen as a double click']]},
+  {name: 'Drags', about: 'Recorded without mouse movement, as RinseNRepeat does by default: move a slider from 20 to 80, then drop a card in the box.',
+   clicks: [click(0.9, sliderX(20), 90, {hold: 0.7, rx: sliderX(80), ry: 90}), click(2.4, 150, 250, {hold: 0.9, rx: 590, ry: 250})],
+   draw: () => `<input type="range" id="slider" min="0" max="100" value="20" tabindex="-1" aria-label="Slider" style="left:${SLIDER.left}px;top:${SLIDER.top}px">`
+     + name(sliderX(20), 116, '20') + name(sliderX(80), 116, '80')
+     + '<div class="card" id="card" draggable="true" style="left:150px;top:250px">Card</div><div class="bin" id="bin" style="left:590px;top:250px">Drop it here</div>',
+   check: run => [
+     [Math.abs(run.slider - 80) <= 1, 'the slider ended at ' + run.slider + ', not 80'],
+     [run.dropped, "the card wasn't dropped in the box"]]},
+  {name: 'Paths', about: 'Recorded with mouse movement: open a menu by pointing at it, pick from it, then draw along the wave.',
+   clicks: [click(1.6, 330, 80), click(2.6, ...wave(0), {hold: 1.8, rx: wave(1)[0], ry: wave(1)[1]})],
+   moves: [...line(0.5, 0.9, [380, 330], [140, 80]), ...line(1.1, 1.5, [140, 80], [330, 80]), ...line(1.9, 2.4, [330, 80], wave(0)),
+           ...line(2.62, 4.36, [0, 0], [1000, 0]).map(m => ({t: m.t, x: wave(m.x / 1000)[0], y: wave(m.x / 1000)[1]}))],
+   draw: () => `<svg width="760" height="430" fill="none" stroke="#b9d9e6" stroke-width="10" stroke-linecap="round" style="left:0;top:0;pointer-events:none"><path d="M${Array.from({length: 121}, (_, i) => wave(i / 120).join(' ')).join('L')}"/></svg>`
+     + '<div class="menu" id="menu" style="left:140px;top:80px">Point here</div><div class="item" id="item" style="left:330px;top:80px">Pick this</div>',
+   check: run => {
+     const drawn = run.path
+     let off = 0, reached = 0
+     for (const [x, y] of drawn) {
+       let near = 1e9
+       for (let i = 0; i <= 400; i++) { const [a, b] = wave(i / 400); near = Math.min(near, Math.hypot(a - x, b - y)) }
+       off = Math.max(off, near); reached = Math.max(reached, x)
+     }
+     return [[run.picked, "the menu item wasn't picked"],
+             [drawn.length >= 20, 'only ' + drawn.length + ' points were drawn along the wave'],
+             [off <= 6 && reached > 660, 'the line left the wave by up to ' + Math.round(off) + ' px']]
+   }},
+  {name: 'Fast clicks', about: 'Twelve clicks, 90 milliseconds apart.',
+   clicks: Array.from({length: 12}, (_, i) => click(0.8 + i * 0.09, 380, 190, {hold: 0.03})),
+   draw: () => spot(380, 190) + '<div class="name" id="count" style="left:380px;top:236px;font-size:28px">0</div>'},
+]
+const OWN = TESTS.length
+const padX = i => 70 + i * 124
+const PAD_Y = 396
+const NAMES = [...TESTS.map(t => t.name), 'Your own']
+
+function spot(x, y) { return `<div class="spot" data-x="${x}" data-y="${y}" style="left:${x}px;top:${y}px"></div>` }
+function name(x, y, text) { return `<div class="name" style="left:${x}px;top:${y}px">${text}</div>` }
+
+$('pads').innerHTML = NAMES.map((n, i) => `<div class="pad" data-i="${i}" style="left:${padX(i)}px">${n}</div>`).join('')
+
+// ---- Where the page is on the screen ----------------------------------------
+let where = null, first = null, zoom = 1, made = null
+const isMac = /Mac/.test(navigator.platform)
+addEventListener('mousemove', e => {
+  if (!e.isTrusted) return
+  where = [Math.round(e.screenX - e.clientX), Math.round(e.screenY - e.clientY)]
+  first ??= e
+  if (Math.abs(e.clientX - first.clientX) > 200) { zoom = (e.screenX - first.screenX) / (e.clientX - first.clientX); first = e }
+  showSpecs()
+}, true)
+addEventListener('resize', () => { first = null; zoom = 1; showSpecs() })
+
+function problem() {
+  const dpr = devicePixelRatio
+  if (Math.abs(zoom - 1) > 0.03 || !(dpr === 1 || (isMac && dpr === 2)))
+    return isMac ? 'The page is zoomed. Press ⌘0 to set it back to 100%.' : 'Set browser zoom and display scaling to 100%.'
+  if (screen.availLeft || (where && (where[0] < -1 || where[1] < 0))) return 'Move this window fully onto your main display.'
+  const bottom = where && where[1] + board.getBoundingClientRect().bottom
+  if (where && (bottom > screen.availTop + screen.availHeight || where[0] + 780 > screen.width)) return 'Part of the board is off the screen or behind the Dock. Move the window up.'
+  if (made && where && (Math.abs(made[0] - where[0]) > 1 || Math.abs(made[1] - where[1]) > 1))
+    return 'The window has moved since you downloaded the recordings. Download them again.'
+  return ''
+}
+function showSpecs() {
+  $('specs').textContent = `${isMac ? 'This Mac' : 'This computer'}: ${screen.width} × ${screen.height} screen${devicePixelRatio > 1 ? ', Retina' : ''}. ` +
+    (where ? `The board's top left corner is at ${where[0] + 20}, ${where[1] + 136} on it. The recordings are written for exactly this.`
+           : 'Move the mouse over this page so it can work out where it is on your screen.')
+  const text = problem()
+  if ($('warn').textContent !== text) $('warn').textContent = text
+}
+showSpecs()
+
+// ---- Making recordings -------------------------------------------------------
+const LEAD = 1.8       // the test's button is pressed this long after a recording starts
+function recording(name, indexes) {
+  const box = board.getBoundingClientRect(), ox = where[0] + Math.round(box.left), oy = where[1] + Math.round(box.top)
+  const at = v => Math.round(v * 1000) / 1000
+  // A Mac may use the first click only to bring the browser to the front, so start with one that doesn't count.
+  const clicks = [{t: 1, x: 380, y: 20, button: 'left', hold: 0.08}], moves = []
+  let t = LEAD
+  for (const i of indexes) {
+    clicks.push(click(t, padX(i), PAD_Y))
+    for (const c of TESTS[i].clicks) clicks.push({...c, t: t + c.t})
+    for (const m of TESTS[i].moves || []) moves.push({time: at(t + m.t), x: ox + m.x, y: oy + m.y})
+    t = Math.max(...clicks.map(c => c.t + c.hold)) + 1
+  }
+  const now = new Date(), two = n => String(n).padStart(2, '0')
+  return {format: 1, name, created: `${now.getFullYear()}-${two(now.getMonth() + 1)}-${two(now.getDate())}T${two(now.getHours())}:${two(now.getMinutes())}:${two(now.getSeconds())}`,
+    duration: at(t), screen: [screen.width, screen.height],
+    clicks: clicks.map(c => ({time: at(c.t), x: ox + c.x, y: oy + c.y, button: c.button, hold: c.hold, release_x: ox + (c.rx ?? c.x), release_y: oy + (c.ry ?? c.y)})), moves}
+}
+const all = () => [recording('Test all', TESTS.map((_, i) => i)), ...TESTS.map((t, i) => recording(`Test ${i + 1} ${t.name}`, [i]))]
+
+function crc(bytes) {
+  let c = ~0
+  for (const b of bytes) { c ^= b; for (let k = 0; k < 8; k++) c = c >>> 1 ^ (c & 1 ? 0xedb88320 : 0) }
+  return ~c >>> 0
+}
+function zip(files) {  // a plain zip, nothing compressed
+  const parts = [], list = [], now = new Date(), enc = new TextEncoder()
+  const time = now.getHours() << 11 | now.getMinutes() << 5 | now.getSeconds() >> 1, date = now.getFullYear() - 1980 << 9 | now.getMonth() + 1 << 5 | now.getDate()
+  let at = 0, listSize = 0
+  const head = (sig, fields) => { const v = new DataView(new ArrayBuffer(4 + fields.reduce((n, f) => n + f[1], 0))); let p = 4; v.setUint32(0, sig, true); for (const [value, size] of fields) { size === 2 ? v.setUint16(p, value, true) : v.setUint32(p, value, true); p += size } return new Uint8Array(v.buffer) }
+  for (const [name, text] of files) {
+    const n = enc.encode(name), d = enc.encode(text)
+    const same = [[20, 2], [0x800, 2], [0, 2], [time, 2], [date, 2], [crc(d), 4], [d.length, 4], [d.length, 4], [n.length, 2], [0, 2]]
+    const h = head(0x04034b50, same)
+    parts.push(h, n, d)
+    const e = head(0x02014b50, [[20, 2], ...same, [0, 2], [0, 2], [0, 2], [0, 4], [at, 4]])
+    list.push(e, n); listSize += e.length + n.length
+    at += h.length + n.length + d.length
+  }
+  return new Blob([...parts, ...list, head(0x06054b50, [[0, 2], [0, 2], [files.length, 2], [files.length, 2], [listSize, 4], [at, 4], [0, 2]])], {type: 'application/zip'})
+}
+function save(blob, name) {
+  const a = document.createElement('a')
+  a.href = URL.createObjectURL(blob); a.download = name
+  document.body.append(a); a.click(); a.remove()
+  setTimeout(() => URL.revokeObjectURL(a.href), 60000)
+}
+function ready() {
+  made = null
+  showSpecs()
+  if (!where) return $('made').textContent = 'Move the mouse over the page first, then click again.', false
+  if (problem()) return $('made').textContent = 'Fix this first: ' + problem(), false
+  made = where
+  return true
+}
+const text = r => JSON.stringify(r, null, 1)
+$('get').onclick = () => {
+  if (!ready()) return
+  save(zip(all().map(r => [r.name + '.json', text(r)])), 'RinseNRepeat test recordings.zip')
+  $('made').textContent = 'Downloaded. Leave this window where it is until you have finished testing.'
+}
+$('each').innerHTML = 'Or one at a time: ' + ['Test all', ...TESTS.map((t, i) => `Test ${i + 1} ${t.name}`)].map((n, i) => `<button data-n="${i}">${n}</button>`).join('')
+$('each').onclick = e => {
+  const n = e.target.dataset?.n
+  if (n === undefined || !ready()) return
+  const r = all()[n]
+  save(new Blob([text(r)], {type: 'application/json'}), r.name + '.json')
+}
+
+// ---- Watching a replay ---------------------------------------------------------
+let run = null, timer = 0
+let runs = [], mine = null
+const pos = e => { const b = board.getBoundingClientRect(); return [e.clientX - b.left, e.clientY - b.top] }
+
+function start(i, at) {
+  finish()
+  run = {test: i, at, clicks: [], menus: 0, doubles: [], path: [], slider: 20, dropped: false, picked: false}
+  hits.innerHTML = ''
+  document.querySelectorAll('.pad').forEach(p => p.classList.toggle('on', +p.dataset.i === i))
+  $('say').textContent = i === OWN ? (mine ? 'Comparing this run with yours.' : 'Click and drag anywhere on the board. Press stop in RinseNRepeat when you are done.') : TESTS[i].about
+  stage.innerHTML = i === OWN ? [[120, 100], [380, 200], [640, 100], [120, 300], [640, 300]].map(p => spot(...p)).join('') : TESTS[i].draw()
+  if (i < OWN) wait(TESTS[i].clicks)
+  else if (mine) wait(mine.clicks)
+}
+function wait(clicks) {
+  clearTimeout(timer)
+  timer = setTimeout(finish, (Math.max(...clicks.map(c => c.t + (c.hold || 0))) + 0.6) * 1000)
+}
+function finish() {
+  clearTimeout(timer)
+  const r = run
+  run = null
+  if (!r || !r.clicks.length) return
+  document.querySelectorAll('.pad').forEach(p => p.classList.remove('on'))
+  if (r.test === OWN && !mine) {
+    mine = r
+    $('say').textContent = `Got yours: ${r.clicks.length} click${r.clicks.length === 1 ? '' : 's'}. Now replay it.`
+    return show()
+  }
+  const slider = $('slider')
+  if (slider) r.slider = +slider.value
+  runs.push(judge(r))
+  show()
+}
+const median = list => { const s = [...list].sort((a, b) => a - b); return s.length ? s[s.length >> 1] : 0 }
+function judge(r) {
+  const want = r.test === OWN ? mine.clicks : TESTS[r.test].clicks, wrong = []
+  const pairs = want.map((w, i) => [w, r.clicks[i]]).filter(p => p[1])
+  if (r.clicks.length !== want.length) wrong.push(`${r.clicks.length} of ${want.length} clicks arrived`)
+  if (pairs.some(([w, c]) => w.button !== c.button)) wrong.push('a click used the wrong button')
+  // Position: where each press, and each release that we saw, landed.
+  const off = pairs.flatMap(([w, c]) => [[c.x - w.x, c.y - w.y], ...(c.rx === undefined ? [] : [[c.rx - (w.rx ?? w.x), c.ry - (w.ry ?? w.y)]])])
+  const miss = Math.max(0, ...off.map(o => Math.hypot(...o)))
+  if (miss > MISS) {
+    const dx = median(off.map(o => o[0])), dy = median(off.map(o => o[1]))
+    const same = off.every(o => Math.hypot(o[0] - dx, o[1] - dy) <= MISS)
+    wrong.push(same ? `every click was off by the same ${Math.round(dx)}, ${Math.round(dy)} px, so the window has probably moved: download the recordings again`
+                    : `a click missed by ${Math.round(miss)} px`)
+  }
+  // Timing: how far each press is from its place in the rhythm, and each hold from its length.
+  const lag = pairs.map(([w, c]) => (c.t - w.t) * 1000), mid = median(lag)
+  const late = Math.max(0, ...lag.map(l => Math.abs(l - mid)), ...pairs.filter(p => p[1].hold !== undefined && p[0].hold !== undefined).map(([w, c]) => Math.abs(c.hold - w.hold) * 1000))
+  if (late > LATE) wrong.push(`the timing was off by ${Math.round(late)} ms`)
+  if (r.test < OWN) for (const [ok, what] of TESTS[r.test].check?.(r) || []) if (!ok) wrong.push(what)
+  return {test: r.test, miss: Math.round(miss * 10) / 10, late: Math.round(late), wrong, raw: r}
+}
+function mark(x, y, good) {
+  hits.insertAdjacentHTML('beforeend', `<circle cx="${x}" cy="${y}" r="6" fill="${good ? '#12a5dc' : '#d6006c'}" stroke="#fff" stroke-width="1.5"/>`)
+}
+
+let down = null
+board.addEventListener('pointerdown', e => {
+  const [x, y] = pos(e), t = e.timeStamp / 1000
+  const pad = e.target.closest('.pad')
+  if (pad) return start(+pad.dataset.i, t)
+  if (!run) {
+    if (Math.hypot(x - 380, y - 20) > 12) $('say').textContent = `Saw a click at ${Math.round(x)}, ${Math.round(y)}, but no test was running. If that was a replay, it missed the test buttons: download the recordings again.`
+    return
+  }
+  down = {t: t - run.at, x, y, button: ['left', 'middle', 'right'][e.button]}
+  run.clicks.push(down)
+  const want = run.test === OWN ? mine?.clicks[run.clicks.length - 1] : TESTS[run.test].clicks[run.clicks.length - 1]
+  mark(x, y, !want ? run.test === OWN && !mine : Math.hypot(x - want.x, y - want.y) <= MISS)
+  e.target.closest('.spot')?.classList.add('on')
+  if (e.target.id === 'item') run.picked = true
+  if ($('count')) $('count').textContent = run.clicks.length
+}, true)
+addEventListener('pointerup', e => {
+  if (!down || !run) return
+  const [x, y] = pos(e)
+  Object.assign(down, {hold: e.timeStamp / 1000 - run.at - down.t, rx: x, ry: y})
+  down = null
+}, true)
+addEventListener('pointermove', e => {
+  if (!run) return
+  if (run.test === 3) {
+    const [x, y] = pos(e)
+    const near = (cx, w) => Math.abs(x - cx) <= w && Math.abs(y - 80) <= 22
+    $('item')?.classList.toggle('open', near(140, 75) || (near(235, 170) && $('item').classList.contains('open')))
+    if (down && run.clicks.length === 2) for (const p of e.getCoalescedEvents?.() || [e]) {
+      const q = pos(p); run.path.push(q)
+      hits.insertAdjacentHTML('beforeend', `<circle cx="${q[0]}" cy="${q[1]}" r="2.5" fill="#10151a"/>`)
+    }
+  }
+}, true)
+board.addEventListener('dblclick', e => run?.doubles.push(pos(e)[0]))
+board.addEventListener('contextmenu', e => { e.preventDefault(); if (run) run.menus++ })
+board.addEventListener('dragstart', e => { e.dataTransfer.setData('text/plain', 'card'); e.dataTransfer.effectAllowed = 'move' })
+board.addEventListener('dragover', e => { if (e.target.id === 'bin') e.preventDefault() })
+board.addEventListener('drop', e => { e.preventDefault(); if (run && e.target.id === 'bin') { run.dropped = true; e.target.classList.add('on'); e.target.textContent = 'Dropped' } })
+
+// ---- Results ---------------------------------------------------------------------
+function show() {
+  $('table').innerHTML = NAMES.map((n, i) => {
+    const mineOnly = runs.filter(r => r.test === i), good = mineOnly.filter(r => !r.wrong.length).length
+    if (!mineOnly.length) return `<tr><td>${n}</td><td>${i === OWN && mine ? 'Recorded' : 'Not run'}</td><td></td><td></td></tr>`
+    return `<tr><td>${n}</td><td><span class="${good === mineOnly.length ? 'ok' : 'bad'}">${good} of ${mineOnly.length}</span></td><td>${Math.max(...mineOnly.map(r => r.miss))} px</td><td>${Math.max(...mineOnly.map(r => r.late))} ms</td></tr>`
+  }).join('')
+  const failed = runs.map((r, i) => [r, i]).filter(([r]) => r.wrong.length).slice(-6).reverse()
+  $('log').innerHTML = failed.map(([r]) => `<li><b>${NAMES[r.test]}</b>, run ${runs.filter(q => q.test === r.test).indexOf(r) + 1}: ${r.wrong.join('; ')}.</li>`).join('')
+}
+$('clear').onclick = () => { finish(); runs = []; mine = null; hits.innerHTML = ''; stage.innerHTML = ''; show() }
+$('copy').onclick = async e => {
+  const lines = [`RinseNRepeat test results`, `${navigator.userAgent}`, `Screen ${screen.width}x${screen.height} @${devicePixelRatio}x, page at ${where}`,
+    ...runs.map((r, i) => `${i + 1}. ${NAMES[r.test]}: ${r.wrong.length ? 'FAIL, ' + r.wrong.join('; ') : 'pass'} (miss ${r.miss} px, timing ${r.late} ms)`)]
+  try { await navigator.clipboard.writeText(lines.join('\n')) } catch {
+    const box = document.createElement('textarea'); box.value = lines.join('\n'); document.body.append(box); box.select(); document.execCommand('copy'); box.remove()
+  }
+  e.target.textContent = 'Copied'; setTimeout(() => e.target.textContent = 'Copy results', 1500)
+}
+show()
+// For the automatic check in .github/scripts/replay_test.py.
+window.testPage = {recordings: () => { if (where) made = where; return where && all() }, runs: () => runs, problem}
+}
+</script>
+</body>
+</html>
