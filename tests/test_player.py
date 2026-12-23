@@ -230,6 +230,15 @@ def test_mouse_move_check_can_be_turned_off():
     assert done == [("finished", 1)]
 
 
+def test_an_endless_replay_does_not_pile_up_positions():
+    path = [Move(i / 200, i, i) for i in range(100)]
+    rec = Recording(clicks=[Click(0.0, 1, 1, "left", 0.01)], moves=path)
+    player, mouse, done = run_player(rec, repeats=3, stop_on_mouse_move=False)
+    player.join(5)
+    assert done == [("finished", 3)]
+    assert len(player._placed) < 100   # of 300 moves, only the last quarter second's
+
+
 def test_errors_are_reported_not_raised():
     rec = quick([(0.0, 1, 1, "left")])
     mouse = FakeMouse()

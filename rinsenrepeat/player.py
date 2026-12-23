@@ -264,6 +264,13 @@ class Player:
                 self._placed.append((now, at[0], at[1]))
         self.mouse.move_to(x, y)
         self._placed.append((now, x, y))
+        self._forget_old_places()
+
+    def _forget_old_places(self) -> None:
+        """Keep where the pointer has been during the last POINTER_LAG seconds."""
+        since = self._clock() - POINTER_LAG
+        while len(self._placed) > 1 and self._placed[1][0] <= since:
+            self._placed.popleft()
 
     def _pointer(self):
         try:
@@ -279,9 +286,7 @@ class Player:
             return False
         # The report can be a moment old, so it's only you if the pointer is
         # somewhere we haven't had it during that moment.
-        since = self._clock() - POINTER_LAG
-        while len(self._placed) > 1 and self._placed[1][0] <= since:
-            self._placed.popleft()
+        self._forget_old_places()
         return not any(abs(at[0] - x) <= self.tolerance and abs(at[1] - y) <= self.tolerance
                        for _, x, y in self._placed)
 
