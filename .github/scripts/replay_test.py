@@ -141,6 +141,9 @@ def main() -> int:
         print("%-12s miss %4.1f px   timing %3d ms   %s"
               % (NAMES[run["test"]], run["miss"], run["late"], "; ".join(run["wrong"]) or "pass"))
         problems += ["%s: %s" % (NAMES[run["test"]], w) for w in wrong]
+        if wrong:  # when each click came, and how long it was held, in ms
+            print("  clicks:", " ".join("%d+%s" % (c["t"] * 1000, round(c["hold"] * 1000) if "hold" in c else "?")
+                                        for c in run["raw"]["clicks"]))
     print("\n".join("FAILED: " + p for p in problems) or "OK")
     return 1 if problems else 0
 

@@ -132,6 +132,33 @@ def test_keeps_recorded_timing():
     assert 0.29 <= times[1] - times[0] <= 0.3 + LATE
 
 
+def test_a_late_press_is_still_held_and_let_go_between_clicks():
+    # A busy computer runs the player late. If it then rushed to catch up, a button
+    # would be down, or up, for no time at all, and programs miss clicks like that.
+    class SlowMouse(FakeMouse):
+        def __init__(self):
+            super().__init__()
+            self.stamps = []
+
+        def move_to(self, x, y):
+            super().move_to(x, y)
+            time.sleep(0.05)
+
+        def press(self, button, count=1):
+            self.stamps.append(("press", time.perf_counter()))
+
+        def release(self, button):
+            self.stamps.append(("release", time.perf_counter()))
+
+    mouse = SlowMouse()
+    player = Player(quick([(i * 0.03, 1, 1, "left") for i in range(5)]), mouse, repeats=2)
+    player.start()
+    player.join(10)
+    assert [kind for kind, _ in mouse.stamps] == ["press", "release"] * 10
+    times = [when for _, when in mouse.stamps]
+    assert min(b - a for a, b in zip(times, times[1:])) >= MIN_HOLD * 0.95
+
+
 def test_pause_between_repetitions():
     rec = quick([(0.0, 1, 1, "left")])
     stamps = []

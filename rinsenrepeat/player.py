@@ -14,7 +14,7 @@ from .storage import Click, Move, Recording
 
 log = logging.getLogger(__name__)
 
-MIN_HOLD = 0.015          # seconds a button stays down at the very least
+MIN_HOLD = 0.015          # seconds a button stays down, or up between clicks, at the very least
 DOUBLE_CLICK_TIME = 0.5   # presses closer than this count as a double click (macOS)
 DOUBLE_CLICK_DISTANCE = 4
 DRAG_DISTANCE = 4         # a button let go further away than this was a drag
@@ -171,6 +171,7 @@ class Player:
         self._stop = threading.Event()
         self._thread: Optional[threading.Thread] = None
         self._held = set()
+        self._changed = {}      # button -> when we last pressed it or let it go
         self._placed = deque()  # (time, x, y): where we put the pointer lately
         self._reason = "finished"
         self._last_press = None  # (button, x, y, time, count)
@@ -232,18 +233,32 @@ class Player:
             if step.kind == "move":
                 self._move(step.x, step.y)
             elif step.kind == "press":
+                if not self._let_settle(step.button):
+                    return False
                 self._move(step.x, step.y)
                 if step.button in self._held:  # never press a button that's already down
                     self.mouse.release(step.button)
                     self._held.discard(step.button)
                 self.mouse.press(step.button, self._click_count(step))
                 self._held.add(step.button)
+                self._changed[step.button] = self._clock()
             elif step.button in self._held:
+                if not self._let_settle(step.button):
+                    return False
                 if step.x is not None and step.y is not None:
                     self._move(step.x, step.y)  # let go where it was let go when recorded
                 self.mouse.release(step.button)
                 self._held.discard(step.button)
+                self._changed[step.button] = self._clock()
         return True
+
+    def _let_settle(self, button: str) -> bool:
+        """Leave a button as it is for MIN_HOLD, even when running late.
+
+        Rushing to catch up would press and let go in the same instant, and
+        some programs miss clicks like that.
+        """
+        return self._wait_until(self._changed.get(button, float("-inf")) + MIN_HOLD)
 
     def _click_count(self, step: Step) -> int:
         now = self._clock()
