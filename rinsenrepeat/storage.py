@@ -334,7 +334,8 @@ def read_files(paths: Sequence) -> Tuple[List[Recording], List[str]]:
                 if not files:
                     raise ValueError("no recordings in it")
                 for info in files:
-                    name = PurePosixPath(info.filename).name
+                    # Some Windows programs write folder\\file.json into a zip.
+                    name = PurePosixPath(info.filename.replace("\\", "/")).name
                     if info.file_size > MAX_FILE:
                         problems.append("%s: too big to be a recording" % name)
                     else:

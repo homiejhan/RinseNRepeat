@@ -198,8 +198,9 @@ def test_a_zip_cannot_put_files_outside_the_folder(tmp_path):
         z.writestr("../../Outside.json", recording_json())
         z.writestr("/etc/..\\Sneaky.json", recording_json())
     recordings, problems = read_files([pack])
-    store = RecordingStore(tmp_path / "in" / "recordings")
-    assert store.add(recordings) == ["Outside"]
-    assert len(problems) == 1
-    assert [p.name for p in tmp_path.rglob("*.json")] == ["Outside.json"]
-    assert store.names() == ["Outside"]
+    assert problems == []
+    folder = tmp_path / "in" / "recordings"
+    assert RecordingStore(folder).add(recordings) == ["Outside", "Sneaky"]
+    # Both are in the recordings folder, and nothing was written anywhere else.
+    assert sorted(p.name for p in folder.iterdir()) == ["Outside.json", "Sneaky.json"]
+    assert len(list(tmp_path.rglob("*.json"))) == 2
