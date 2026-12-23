@@ -73,7 +73,7 @@ def test_lets_go_where_the_button_was_let_go():
     drag = Click(0.0, 10, 20, "left", 0.05, release_x=80, release_y=90)
     plain = Click(0.1, 30, 40, "left", 0.01)   # an older recording: no release position
     timeline = build_timeline(Recording(clicks=[drag, plain]))
-    assert [(s.kind, s.x, s.y) for s in timeline] == [
+    assert [(s.kind, s.x, s.y) for s in timeline if s.kind != "move"] == [
         ("press", 10, 20), ("release", 80, 90), ("press", 30, 40), ("release", None, None)]
     player, mouse, done = run_player(Recording(clicks=[drag, plain]), repeats=1)
     player.join(5)
@@ -81,6 +81,37 @@ def test_lets_go_where_the_button_was_let_go():
         ("press", "left", (10, 20)), ("release", "left", (80, 90)),
         ("press", "left", (30, 40)), ("release", "left", (30, 40))]
     assert done == [("finished", 1)]
+
+
+def drag_moves(timeline):
+    return [(s.time, s.x, s.y) for s in timeline if s.kind == "move"]
+
+
+def test_a_drag_without_a_recorded_path_glides_to_where_it_ends():
+    drag = Click(1.0, 100, 200, "left", 0.5, release_x=300, release_y=100)
+    timeline = build_timeline(Recording(clicks=[drag]))
+    assert timeline[0].kind == "press" and timeline[-1].kind == "release"
+    moves = drag_moves(timeline)
+    assert len(moves) >= 20
+    assert moves[-1][1:] == (300, 100) and moves[-1][0] < 1.5   # there before letting go
+    assert all(1.0 < t for t, x, y in moves)
+    assert [x for t, x, y in moves] == sorted(x for t, x, y in moves)
+    assert all(abs((x - 100) / 200 - (200 - y) / 100) < 0.02 for t, x, y in moves)
+
+
+def test_even_a_very_short_drag_moves_on_the_way():
+    drag = Click(0.0, 0, 0, "left", 0.0, release_x=100, release_y=0)
+    assert len(drag_moves(build_timeline(Recording(clicks=[drag])))) >= 3
+
+
+def test_no_path_is_made_up_for_clicks_or_for_drags_that_have_one():
+    click = Click(0.0, 10, 10, "left", 0.1, release_x=12, release_y=10)
+    assert drag_moves(build_timeline(Recording(clicks=[click]))) == []
+    old = Click(0.0, 10, 10, "left", 0.1)
+    assert drag_moves(build_timeline(Recording(clicks=[old]))) == []
+    drag = Click(0.0, 10, 10, "left", 1.0, release_x=90, release_y=10)
+    path = [Move(0.5, 50, 80)]
+    assert drag_moves(build_timeline(Recording(clicks=[drag], moves=path))) == [(0.5, 50, 80)]
 
 
 # The player never acts early, but a timed wait can end late when the computer
@@ -140,6 +171,54 @@ def test_stops_when_the_user_moves_the_mouse():
     player.join(2)
     assert done == [("mouse", 0)]
     assert ("press", "left", (200, 200)) not in mouse.log
+
+
+class LateMouse(FakeMouse):
+    """Reports where the pointer was a moment ago, as macOS can."""
+
+    def __init__(self, lag):
+        super().__init__()
+        self.lag = lag
+        self.trail = [(0.0, (900, 900))]
+
+    def move_to(self, x, y):
+        super().move_to(x, y)
+        self.trail.append((time.perf_counter(), (x, y)))
+
+    def grab(self, x, y):   # the person takes the mouse
+        self.trail.append((time.perf_counter(), (x, y)))
+
+    def position(self):
+        since = time.perf_counter() - self.lag
+        return [at for when, at in self.trail if when <= since][-1]
+
+
+def play_with(mouse, rec, **options):
+    done = []
+    player = Player(rec, mouse, on_done=lambda reason, runs: done.append((reason, runs)), **options)
+    player.start()
+    return player, done
+
+
+def test_a_late_position_report_is_not_taken_for_the_user():
+    drag = Click(0.5, 100, 100, "left", 0.3, release_x=700, release_y=300)
+    rec = Recording(clicks=[Click(0.0, 10, 10, "left", 0.02), Click(0.2, 500, 500, "left", 0.02), drag])
+    player, done = play_with(LateMouse(0.07), rec, repeats=2)
+    player.join(5)
+    assert done == [("finished", 2)]
+
+
+def test_grabbing_the_mouse_still_stops_it_when_reports_are_late():
+    # During a drag, when the pointer is always on the move, and while waiting.
+    drag = Click(0.0, 100, 100, "left", 3.0, release_x=700, release_y=100)
+    for rec in (Recording(clicks=[drag]), quick([(0.0, 100, 100, "left"), (3.0, 1, 1, "left")])):
+        mouse = LateMouse(0.07)
+        player, done = play_with(mouse, rec, repeats=1)
+        time.sleep(0.4)
+        mouse.move_to = lambda x, y: None   # the pointer stays where the person holds it
+        mouse.grab(400, 600)
+        player.join(1)
+        assert done == [("mouse", 0)]
 
 
 def test_mouse_move_check_can_be_turned_off():

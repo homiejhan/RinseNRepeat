@@ -6,16 +6,20 @@ import logging
 import sys
 import threading
 import time
+from collections import deque
 from dataclasses import dataclass
 from typing import Callable, List, Optional
 
-from .storage import Recording
+from .storage import Click, Move, Recording
 
 log = logging.getLogger(__name__)
 
 MIN_HOLD = 0.015          # seconds a button stays down at the very least
 DOUBLE_CLICK_TIME = 0.5   # presses closer than this count as a double click (macOS)
 DOUBLE_CLICK_DISTANCE = 4
+DRAG_DISTANCE = 4         # a button let go further away than this was a drag
+DRAG_STEP = 0.015         # seconds between the moves that fill in a drag
+POINTER_LAG = 0.25        # seconds the system may take to report where we put the pointer
 
 # Ties at the same instant: let go of buttons first, then move, then press.
 _ORDER = {"release": 0, "move": 1, "press": 2}
@@ -48,8 +52,61 @@ def build_timeline(recording: Recording, speed: float = 1.0,
         up = max((click.time + click.hold - offset) / speed, down + MIN_HOLD)
         steps.append(Step(down, "press", click.x, click.y, click.button))
         steps.append(Step(up, "release", click.release_x, click.release_y, click.button))
+        if _needs_path(click, recording.moves):
+            steps.extend(_glide(click, down, up))
     steps.sort(key=Step.sort_key)
     return steps
+
+
+def _needs_path(click: Click, moves: List[Move]) -> bool:
+    """True for a drag that was recorded without the pointer's path."""
+    if click.release_x is None or click.release_y is None:
+        return False
+    if (abs(click.release_x - click.x) <= DRAG_DISTANCE
+            and abs(click.release_y - click.y) <= DRAG_DISTANCE):
+        return False
+    return not any(click.time < m.time < click.time + click.hold for m in moves)
+
+
+def _glide(click: Click, down: float, up: float) -> List[Step]:
+    """Moves in a straight line from the press to the release.
+
+    Programs only start a drag, or notice what it is over, when they see the
+    pointer move, so jumping to the end can leave nothing dragged. The pointer
+    arrives a little early, to be resting on the target when it lets go.
+    """
+    span = (up - down) * 0.8
+    count = max(4, int(span / DRAG_STEP))
+    return [Step(down + span * i / count, "move",
+                 round(click.x + (click.release_x - click.x) * i / count),
+                 round(click.y + (click.release_y - click.y) * i / count))
+            for i in range(1, count + 1)]
+
+
+def _mac_controller():
+    """pynput's mouse, but pressing where we just put the pointer.
+
+    pynput presses and releases wherever macOS says the pointer is. macOS can
+    say so tens of milliseconds late, which would click the previous spot.
+    """
+    from pynput.mouse import Controller
+
+    class MacController(Controller):
+        placed = None  # (x, y, time) of our latest move
+
+        def _position_set(self, pos):
+            super()._position_set(pos)
+            self.placed = (pos[0], pos[1], time.perf_counter())
+
+        def _position_get(self):
+            if self.placed and time.perf_counter() - self.placed[2] < POINTER_LAG:
+                return self.placed[:2]
+            return self.reported()
+
+        def reported(self):
+            return super()._position_get()
+
+    return MacController()
 
 
 class PynputMouse:
@@ -58,10 +115,13 @@ class PynputMouse:
     def __init__(self):
         from pynput.mouse import Button, Controller
 
-        self._mouse = Controller()
+        self._mouse = _mac_controller() if sys.platform == "darwin" else Controller()
         self._buttons = {"left": Button.left, "right": Button.right}
 
     def position(self):
+        """Where the system says the pointer is, which can be a moment behind move_to."""
+        if sys.platform == "darwin":
+            return self._mouse.reported()
         return self._mouse.position
 
     def move_to(self, x, y):
@@ -111,7 +171,7 @@ class Player:
         self._stop = threading.Event()
         self._thread: Optional[threading.Thread] = None
         self._held = set()
-        self._expected = None   # where we last put the pointer
+        self._placed = deque()  # (time, x, y): where we put the pointer lately
         self._reason = "finished"
         self._last_press = None  # (button, x, y, time, count)
 
@@ -197,18 +257,33 @@ class Player:
         return count
 
     def _move(self, x, y) -> None:
+        now = self._clock()
+        if not self._placed:  # the pointer may be reported where it was for a moment
+            at = self._pointer()
+            if at is not None:
+                self._placed.append((now, at[0], at[1]))
         self.mouse.move_to(x, y)
-        self._expected = (x, y)
+        self._placed.append((now, x, y))
+
+    def _pointer(self):
+        try:
+            return self.mouse.position()
+        except Exception:
+            return None
 
     def _user_moved_mouse(self) -> bool:
-        if not self.stop_on_mouse_move or self._expected is None:
+        if not self.stop_on_mouse_move or not self._placed:
             return False
-        try:
-            x, y = self.mouse.position()
-        except Exception:
+        at = self._pointer()
+        if at is None:
             return False
-        ex, ey = self._expected
-        return abs(x - ex) > self.tolerance or abs(y - ey) > self.tolerance
+        # The report can be a moment old, so it's only you if the pointer is
+        # somewhere we haven't had it during that moment.
+        since = self._clock() - POINTER_LAG
+        while len(self._placed) > 1 and self._placed[1][0] <= since:
+            self._placed.popleft()
+        return not any(abs(at[0] - x) <= self.tolerance and abs(at[1] - y) <= self.tolerance
+                       for _, x, y in self._placed)
 
     def _wait_until(self, deadline: float) -> bool:
         """Sleep until ``deadline``. False if stopped (or the mouse moved) first."""

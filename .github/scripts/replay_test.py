@@ -37,9 +37,9 @@ def pointer_lag(mouse) -> None:
     for i in range(40):
         x, y = 300 + (i % 2) * 400, 300 + (i % 4) * 60
         started = time.perf_counter()
-        mouse._mouse.position = (x, y)
+        mouse.move_to(x, y)
         while time.perf_counter() - started < 0.5:
-            px, py = mouse._mouse.position
+            px, py = mouse.position()
             if abs(px - x) <= 1 and abs(py - y) <= 1:
                 break
         lags.append((time.perf_counter() - started) * 1000)
@@ -65,6 +65,7 @@ def main() -> int:
         errors = []
         page.on("pageerror", lambda e: errors.append(str(e)))
         page.goto(PAGE.as_uri())
+        page.add_style_tag(content="#small{display:none!important}")  # the board fits; the text needn't
         page.wait_for_timeout(1500)
 
         mouse = PynputMouse()
