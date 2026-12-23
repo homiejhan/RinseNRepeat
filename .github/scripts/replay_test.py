@@ -48,6 +48,28 @@ def pointer_lag(mouse) -> None:
           % (statistics.median(lags), max(lags), sum(l < 0.3 for l in lags), len(lags)))
 
 
+def mac_window():
+    """Bring the biggest window forward. Returns its (left, top, width, height), or None."""
+    import Quartz
+    from AppKit import NSRunningApplication
+
+    best = None
+    shown = Quartz.kCGWindowListOptionOnScreenOnly | Quartz.kCGWindowListExcludeDesktopElements
+    for window in Quartz.CGWindowListCopyWindowInfo(shown, Quartz.kCGNullWindowID) or []:
+        box = window["kCGWindowBounds"]
+        rect = tuple(int(box[k]) for k in ("X", "Y", "Width", "Height"))
+        print("window: %s, layer %s, %s"
+              % (window.get("kCGWindowOwnerName"), window["kCGWindowLayer"], rect))
+        if window["kCGWindowLayer"] == 0 and (best is None or rect[2] * rect[3] > best[0]):
+            best = (rect[2] * rect[3], rect, window["kCGWindowOwnerPID"])
+    if best is None:
+        return None
+    app = NSRunningApplication.runningApplicationWithProcessIdentifier_(best[2])
+    if app is not None:
+        app.activateWithOptions_(2)  # even if another app is active
+    return best[1]
+
+
 def main() -> int:
     options = argparse.ArgumentParser()
     options.add_argument("--runs", type=int, default=2)
@@ -76,9 +98,19 @@ def main() -> int:
 
         mouse = PynputMouse()
         pointer_lag(mouse)
+        left, top = 0, 0
+        if options.webkit and sys.platform == "darwin":
+            # Unlike Chrome, it opens where it likes, and behind other windows.
+            left, top = (mac_window() or (0, 0))[:2]
+            page.wait_for_timeout(500)
+            mouse.move_to(left + 500, top + 120)  # an empty part of the page
+            mouse.press("left")
+            page.wait_for_timeout(80)
+            mouse.release("left")
         for x in (300, 700, 400):  # lets the page see where it is on the screen
-            mouse.move_to(x, 500)
+            mouse.move_to(left + x, top + 400)
             page.wait_for_timeout(150)
+        print("focused:", page.evaluate("document.hasFocus()"))
         print("page says:", page.inner_text("#specs"), "|", page.evaluate("testPage.problem()") or "no problem")
         recordings = page.evaluate("testPage.recordings()")
         if not recordings:
