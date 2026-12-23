@@ -430,11 +430,17 @@ class App:
         if self.dialog is not None or self.state != "idle":
             return
         self.dialog = SettingsDialog(
-            self.root, self.settings, self.store.folder,
+            self.root, self.settings, self.store,
             capture=lambda done: self.hotkeys.capture_next(
                 lambda combo: self.call_soon(done, combo)),
             cancel_capture=self.hotkeys.cancel_capture,
+            on_added=self._recordings_added,
             on_done=self._settings_done)
+
+    def _recordings_added(self, names) -> None:
+        self.settings["last_recording"] = names[0]
+        self._save_settings()
+        self.refresh_recordings(select=names[0])
 
     def _settings_done(self, changes: Optional[dict]) -> None:
         self.dialog = None

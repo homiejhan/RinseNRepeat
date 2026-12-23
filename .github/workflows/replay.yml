@@ -1,0 +1,63 @@
+name: Replay test
+
+# Replays the test page's recordings into Chrome with the real mouse, on a Mac
+# and on Linux, and checks where every click and drag lands.
+
+on:
+  push:
+    branches: ["**"]
+    paths:
+      - ".github/workflows/replay.yml"
+      - ".github/scripts/replay_test.py"
+      - "test-page/**"
+      - "rinsenrepeat/player.py"
+      - "rinsenrepeat/storage.py"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: replay-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  replay:
+    name: Replay (${{ matrix.os }})
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [macos-latest, ubuntu-latest]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Install dependencies
+        run: python -m pip install -r requirements.txt playwright
+
+      # GitHub's Macs wake sleeping threads up to 85 ms late, so timing isn't judged there.
+      - name: Replay (macOS)
+        if: runner.os == 'macOS'
+        run: python .github/scripts/replay_test.py --ignore-timing --screenshot board.png
+
+      - name: Replay in Safari's engine (macOS)
+        if: runner.os == 'macOS' && !cancelled()
+        run: |
+          python -m playwright install webkit
+          python .github/scripts/replay_test.py --ignore-timing --webkit --screenshot board-webkit.png
+
+      - name: Replay (Linux)
+        if: runner.os == 'Linux'
+        run: xvfb-run -a -s "-screen 0 1440x900x24" python .github/scripts/replay_test.py --screenshot board.png
+
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: board-${{ matrix.os }}
+          path: board*.png
+          if-no-files-found: ignore
