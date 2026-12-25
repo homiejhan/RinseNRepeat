@@ -106,6 +106,7 @@ const board = $('board'), stage = $('stage'), hits = $('hits')
 // Times are seconds after the test's button is pressed; positions are on the board.
 const click = (t, x, y, more = {}) => ({t, x, y, button: 'left', hold: 0.08, ...more})
 const MISS = 3, LATE = 60            // pixels and milliseconds a pass allows
+const SPEEDS = [0.25, 0.5, 0.75, 1.25, 1.5, 2, 3, 4]  // the playback speeds RinseNRepeat offers, besides 1x
 const SLIDER = {left: 80, top: 74, width: 600, thumb: 28}
 const sliderX = v => Math.round(SLIDER.left + SLIDER.thumb / 2 + v / 100 * (SLIDER.width - SLIDER.thumb))
 const wave = f => [Math.round(90 + 580 * f), Math.round(270 - 45 * Math.sin(f * Math.PI * 4))]
@@ -125,7 +126,9 @@ const TESTS = [
    check: run => [
      [run.menus === 1, 'the right click opened ' + (run.menus || 'no') + ' menu' + (run.menus > 1 ? 's' : '')],
      [run.doubles.some(x => Math.abs(x - 290) < 32), "the double click wasn't seen as one"],
-     [!run.doubles.some(x => Math.abs(x - 470) < 32), 'two slow clicks were seen as a double click']]},
+     // Sped up, they come close together. Only on a Mac can RinseNRepeat still say they're separate.
+     [!run.doubles.some(x => Math.abs(x - 470) < 32) || (!isMac && run.clicks[4]?.t - run.clicks[3]?.t < 0.5),
+      'two slow clicks were seen as a double click']]},
   {name: 'Drags', about: 'Recorded without mouse movement, as RinseNRepeat does by default: move a slider from 20 to 80, then drop a card in the box.',
    clicks: [click(0.9, sliderX(20), 90, {hold: 0.7, rx: sliderX(80), ry: 90}), click(2.4, 150, 250, {hold: 0.9, rx: 590, ry: 250})],
    draw: () => `<input type="range" id="slider" min="0" max="100" value="20" tabindex="-1" aria-label="Slider" style="left:${SLIDER.left}px;top:${SLIDER.top}px">`
@@ -269,23 +272,27 @@ $('each').onclick = e => {
 }
 
 // ---- Watching a replay ---------------------------------------------------------
-let run = null, timer = 0
+let run = null, timer = 0, down = null, stray = 0
 let runs = [], mine = null
 const pos = e => { const b = board.getBoundingClientRect(); return [e.clientX - b.left, e.clientY - b.top] }
 
 function start(i, at) {
   finish()
+  stray = clearTimeout(stray)
+  down = null
   run = {test: i, at, clicks: [], menus: 0, doubles: [], path: [], slider: 20, dropped: false, picked: false}
   hits.innerHTML = ''
   document.querySelectorAll('.pad').forEach(p => p.classList.toggle('on', +p.dataset.i === i))
   $('say').textContent = i === OWN ? (mine ? 'Comparing this run with yours.' : 'Click and drag anywhere on the board. Press stop in RinseNRepeat when you are done.') : TESTS[i].about
   stage.innerHTML = i === OWN ? [[120, 100], [380, 200], [640, 100], [120, 300], [640, 300]].map(p => spot(...p)).join('') : TESTS[i].draw()
-  if (i < OWN) wait(TESTS[i].clicks)
-  else if (mine) wait(mine.clicks)
+  wait()
 }
-function wait(clicks) {
+// A test ends a moment after its last click, or when nothing has come for a while.
+// (At 0.25x speed the longest gap in the tests is almost five seconds.)
+function wait() {
   clearTimeout(timer)
-  timer = setTimeout(finish, (Math.max(...clicks.map(c => c.t + (c.hold || 0))) + 0.6) * 1000)
+  const want = !run ? null : run.test < OWN ? TESTS[run.test].clicks : mine?.clicks
+  if (want) timer = setTimeout(finish, run.clicks.length >= want.length && !down ? 600 : 6000)
 }
 function finish() {
   clearTimeout(timer)
@@ -303,6 +310,21 @@ function finish() {
   runs.push(judge(r))
   show()
 }
+// When a replay at this speed should make each click, and for how long it should hold it.
+// Slowed down, RinseNRepeat leaves double and triple clicks at their own pace.
+function paced(clicks, speed) {
+  const same = (a, b) => a && b && a.button === b.button && b.t - a.t <= 0.5 && Math.abs(a.x - b.x) <= 4 && Math.abs(a.y - b.y) <= 4
+  const runs = []
+  clicks.forEach((c, i) => same(clicks[i - 1], c) ? runs.at(-1).push(c) : runs.push([c]))
+  let from = 0, at = 0
+  return runs.flatMap(r => {
+    const s = speed < 1 && (r.length === 2 || r.length === 3) ? 1 : speed
+    const begin = at + (r[0].t - from) / speed
+    from = r.at(-1).t + (r.at(-1).hold || 0)
+    at = begin + (from - r[0].t) / s
+    return r.map(c => ({t: begin + (c.t - r[0].t) / s, hold: c.hold === undefined ? undefined : c.hold / s}))
+  })
+}
 const median = list => { const s = [...list].sort((a, b) => a - b); return s.length ? s[s.length >> 1] : 0 }
 function judge(r) {
   const want = r.test === OWN ? mine.clicks : TESTS[r.test].clicks, wrong = []
@@ -319,23 +341,30 @@ function judge(r) {
                     : `a click missed by ${Math.round(miss)} px`)
   }
   // Timing: how far each press is from its place in the rhythm, and each hold from its length.
-  const lag = pairs.map(([w, c]) => (c.t - w.t) * 1000), mid = median(lag)
-  const late = Math.max(0, ...lag.map(l => Math.abs(l - mid)), ...pairs.filter(p => p[1].hold !== undefined && p[0].hold !== undefined).map(([w, c]) => Math.abs(c.hold - w.hold) * 1000))
-  if (late > LATE) wrong.push(`the timing was off by ${Math.round(late)} ms`)
+  const lateAt = speed => {
+    const plan = paced(want, speed)
+    const lag = pairs.map(([w, c], i) => (c.t - plan[i].t) * 1000), mid = median(lag)
+    return Math.max(0, ...lag.map(l => Math.abs(l - mid)),
+      ...pairs.map(([w, c], i) => c.hold === undefined || plan[i].hold === undefined ? 0 : Math.abs(c.hold - Math.max(plan[i].hold, 0.015)) * 1000))
+  }
+  // If the rhythm doesn't fit 1x, see whether it fits another playback speed much better.
+  let speed = 1, late = lateAt(1)
+  if (late > LATE) for (const s of SPEEDS) if (lateAt(s) < Math.min(late, lateAt(1) / 3)) { speed = s; late = lateAt(s) }
+  if (late > (speed === 1 ? LATE : 2 * LATE / Math.min(speed, 1))) wrong.push(`the timing was off by ${Math.round(late)} ms`)
   if (r.test < OWN) for (const [ok, what] of TESTS[r.test].check?.(r) || []) if (!ok) wrong.push(what)
-  return {test: r.test, miss: Math.round(miss * 10) / 10, late: Math.round(late), wrong, raw: r}
+  return {test: r.test, miss: Math.round(miss * 10) / 10, late: Math.round(late), speed, wrong, raw: r}
 }
 function mark(x, y, good) {
   hits.insertAdjacentHTML('beforeend', `<circle cx="${x}" cy="${y}" r="6" fill="${good ? '#12a5dc' : '#d6006c'}" stroke="#fff" stroke-width="1.5"/>`)
 }
 
-let down = null
 board.addEventListener('pointerdown', e => {
   const [x, y] = pos(e), t = e.timeStamp / 1000
   const pad = e.target.closest('.pad')
   if (pad) return start(+pad.dataset.i, t)
   if (!run) {
-    if (Math.hypot(x - 380, y - 20) > 12) $('say').textContent = `Saw a click at ${Math.round(x)}, ${Math.round(y)}, but no test was running. If that was a replay, it missed the test buttons: download the recordings again.`
+    // A click that brings this window to the front is fine, so only say so if no test starts after it.
+    stray ||= setTimeout(() => $('say').textContent = `Saw a click at ${Math.round(x)}, ${Math.round(y)}, but no test was running. If that was a replay, it missed the test buttons: download the recordings again.`, 2500)
     return
   }
   down = {t: t - run.at, x, y, button: ['left', 'middle', 'right'][e.button]}
@@ -345,13 +374,16 @@ board.addEventListener('pointerdown', e => {
   e.target.closest('.spot')?.classList.add('on')
   if (e.target.id === 'item') run.picked = true
   if ($('count')) $('count').textContent = run.clicks.length
+  wait()
 }, true)
 addEventListener('pointerup', e => {
   if (!down || !run) return
   const [x, y] = pos(e)
   Object.assign(down, {hold: e.timeStamp / 1000 - run.at - down.t, rx: x, ry: y})
   down = null
+  wait()
 }, true)
+addEventListener('dragend', () => { down = null; wait() }, true)  // a dragged card sends this instead
 addEventListener('pointermove', e => {
   if (!run) return
   if (run.test === 3) {
@@ -370,12 +402,19 @@ board.addEventListener('dragstart', e => { e.dataTransfer.setData('text/plain', 
 board.addEventListener('dragover', e => { if (e.target.id === 'bin') e.preventDefault() })
 board.addEventListener('drop', e => { e.preventDefault(); if (run && e.target.id === 'bin') { run.dropped = true; e.target.classList.add('on'); e.target.textContent = 'Dropped' } })
 
+// RinseNRepeat's keys reach the browser too, where F5 would reload the page and lose the results.
+addEventListener('keydown', e => { if (/^F([1-9]|1[0-2])$/.test(e.key)) { e.preventDefault(); recorded() } }, true)
+// Your own recording is over when you press RinseNRepeat's key, or when it asks what to call
+// the recording and takes the focus. Clicks after that are a replay's.
+addEventListener('blur', recorded)
+function recorded() { if (run?.test === OWN && !mine && !down) finish() }
+
 // ---- Results ---------------------------------------------------------------------
 function show() {
   $('table').innerHTML = NAMES.map((n, i) => {
     const mineOnly = runs.filter(r => r.test === i), good = mineOnly.filter(r => !r.wrong.length).length
     if (!mineOnly.length) return `<tr><td>${n}</td><td>${i === OWN && mine ? 'Recorded' : 'Not run'}</td><td></td><td></td></tr>`
-    return `<tr><td>${n}</td><td><span class="${good === mineOnly.length ? 'ok' : 'bad'}">${good} of ${mineOnly.length}</span></td><td>${Math.max(...mineOnly.map(r => r.miss))} px</td><td>${Math.max(...mineOnly.map(r => r.late))} ms</td></tr>`
+    return `<tr><td>${n}</td><td><span class="${good === mineOnly.length ? 'ok' : 'bad'}">${good} of ${mineOnly.length}</span></td><td>${Math.max(...mineOnly.map(r => r.miss))} px</td><td>${Math.max(...mineOnly.map(r => r.late))} ms${[...new Set(mineOnly.map(r => r.speed))].filter(s => s !== 1).map(s => ` at ${s}x`).join('')}</td></tr>`
   }).join('')
   const failed = runs.map((r, i) => [r, i]).filter(([r]) => r.wrong.length).slice(-6).reverse()
   $('log').innerHTML = failed.map(([r]) => `<li><b>${NAMES[r.test]}</b>, run ${runs.filter(q => q.test === r.test).indexOf(r) + 1}: ${r.wrong.join('; ')}.</li>`).join('')
@@ -383,7 +422,7 @@ function show() {
 $('clear').onclick = () => { finish(); runs = []; mine = null; hits.innerHTML = ''; stage.innerHTML = ''; show() }
 $('copy').onclick = async e => {
   const lines = [`RinseNRepeat test results`, `${navigator.userAgent}`, `Screen ${screen.width}x${screen.height} @${devicePixelRatio}x, page at ${where}`,
-    ...runs.map((r, i) => `${i + 1}. ${NAMES[r.test]}: ${r.wrong.length ? 'FAIL, ' + r.wrong.join('; ') : 'pass'} (miss ${r.miss} px, timing ${r.late} ms)`)]
+    ...runs.map((r, i) => `${i + 1}. ${NAMES[r.test]}: ${r.wrong.length ? 'FAIL, ' + r.wrong.join('; ') : 'pass'} (miss ${r.miss} px, timing ${r.late} ms${r.speed === 1 ? '' : ` at ${r.speed}x speed`})`)]
   try { await navigator.clipboard.writeText(lines.join('\n')) } catch {
     const box = document.createElement('textarea'); box.value = lines.join('\n'); document.body.append(box); box.select(); document.execCommand('copy'); box.remove()
   }
