@@ -341,15 +341,19 @@ function judge(r) {
                     : `a click missed by ${Math.round(miss)} px`)
   }
   // Timing: how far each press is from its place in the rhythm, and each hold from its length.
-  const lateAt = speed => {
+  const lateAt = (speed, whole) => {
     const plan = paced(want, speed)
     const lag = pairs.map(([w, c], i) => (c.t - plan[i].t) * 1000), mid = median(lag)
+    if (whole) lag.push(0)  // count the wait after the test's button as well
     return Math.max(0, ...lag.map(l => Math.abs(l - mid)),
       ...pairs.map(([w, c], i) => c.hold === undefined || plan[i].hold === undefined ? 0 : Math.abs(c.hold - Math.max(plan[i].hold, 0.015)) * 1000))
   }
   // If the rhythm doesn't fit 1x, see whether it fits another playback speed much better.
   let speed = 1, late = lateAt(1)
-  if (late > LATE) for (const s of SPEEDS) if (lateAt(s) < Math.min(late, lateAt(1) / 3)) { speed = s; late = lateAt(s) }
+  if (late > LATE) {
+    const [best, fit] = SPEEDS.map(s => [s, lateAt(s, true)]).sort((a, b) => a[1] - b[1])[0]
+    if (fit < lateAt(1, true) / 2) { speed = best; late = lateAt(best) }
+  }
   if (late > (speed === 1 ? LATE : 2 * LATE / Math.min(speed, 1))) wrong.push(`the timing was off by ${Math.round(late)} ms`)
   if (r.test < OWN) for (const [ok, what] of TESTS[r.test].check?.(r) || []) if (!ok) wrong.push(what)
   return {test: r.test, miss: Math.round(miss * 10) / 10, late: Math.round(late), speed, wrong, raw: r}

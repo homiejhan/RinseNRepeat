@@ -215,6 +215,7 @@ def use_app(page, options) -> list:
         tap(Key.enter)
         wait_for("repeating 'Recording 1'", 5)
         wait_for("repeat ended", 40 * options.runs / options.speed, times=2)
+        page.wait_for_timeout(2000)  # long enough for the page to see anything the app does afterwards
         if app.poll() is not None:
             problems.append("the app quit on its own (exit code %s)" % app.returncode)
     except RuntimeError as exc:
@@ -225,6 +226,8 @@ def use_app(page, options) -> list:
         if app.poll() is None:
             app.kill()
         app.wait(10)
+        page.wait_for_timeout(3000)
+        print("after quitting, the page says:", page.inner_text("#say"))
         print("--- rinsenrepeat.log ---\n" + log() + "---")
     if " ERROR " in log() or log().count("finished after %d" % options.runs) != 2:
         problems.append("the log shows a repeat that didn't finish, or an error")
@@ -268,9 +271,11 @@ def main() -> int:
               % (NAMES[run["test"]], run["miss"], run["late"], run["speed"],
                  "; ".join(run["wrong"]) or "pass"))
         problems += ["%s: %s" % (NAMES[run["test"]], w) for w in wrong]
-        if wrong:  # when each click came, and how long it was held, in ms
-            print("  clicks:", " ".join("%d+%s" % (c["t"] * 1000, round(c["hold"] * 1000) if "hold" in c else "?")
-                                        for c in run["raw"]["clicks"]))
+        if wrong:  # where and when each click came, and how long it was held, in ms
+            print("  clicks:", " ".join(
+                "%d,%d@%d+%s" % (c["x"], c["y"], c["t"] * 1000,
+                                 round(c["hold"] * 1000) if "hold" in c else "?")
+                for c in run["raw"]["clicks"]))
     print("\n".join("FAILED: " + p for p in problems) or "OK")
     return 1 if problems else 0
 

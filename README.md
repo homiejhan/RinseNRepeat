@@ -110,7 +110,7 @@ Click **⚙ Settings** in the RinseNRepeat window.
 - **Hotkeys**: click **Change**, then press the key or combination you want, such as F9 or Ctrl+Alt+R. Esc cancels. Plain letters and the space bar aren't allowed, because you need those for typing.
 - **Also record mouse movement**: records the pointer's path as well as the clicks. Turn it on for routines that need hovering (menus that open when you point at them), or drags that have to follow a path, such as drawing. It's off by default.
 - **Repeat ___ times / until I stop it**, and **Wait between repetitions**: what the Start prompt fills in for you.
-- **Playback speed**: 1x replays at the speed you recorded. 2x is twice as fast, 0.5x half as fast.
+- **Playback speed**: 1x replays at the speed you recorded. 2x is twice as fast, 0.5x half as fast. Double and triple clicks keep their own pace in slow motion, so they still work. Sped up, separate clicks on one spot can come so close together that Windows and Linux take them for a double click. On a Mac they stay separate.
 - **Skip the wait before the first click of each repetition**: starts each repetition with its first click, instead of waiting as long as you did after pressing F5.
 - **Stop repeating when I move the mouse**: on by default, so you can take back control at any moment.
 - **Keep RinseNRepeat on top of other windows** and **Opacity**: how the window floats over your work.
@@ -155,7 +155,7 @@ The same folder holds `settings.json` and a log file, `rinsenrepeat.log`. Set th
 3. In RinseNRepeat, open **⚙ Settings**, click **Add recordings…** and pick the zip you downloaded. Click **Cancel** to close Settings.
 4. Press **F6**, choose **Test all** and click **Start**. Take your hand off the mouse.
 
-The Results table fills in as each test ends. A miss of up to 3 pixels and timing within 60 milliseconds pass. To test recording as well, use **Your own**, explained at the bottom of the page.
+The Results table fills in as each test ends. A miss of up to 3 pixels and timing within 60 milliseconds pass. At other playback speeds, the page works out which speed you used. To test recording as well, use **Your own**, explained at the bottom of the page.
 
 ## Good to know
 
@@ -185,19 +185,19 @@ python -m pytest
 
 Mouse and keyboard access goes through [pynput](https://pypi.org/project/pynput/). The window is Tkinter, which comes with Python.
 
-The **Replay test** workflow (`.github/workflows/replay.yml`) opens the test page in Chrome on a Mac and on Linux, and replays its recordings with the real mouse. It runs when the player, the recordings' format or the page changes. To run it on your own computer, which takes over your mouse for a minute:
+The **Replay test** workflow (`.github/workflows/replay.yml`) opens the test page in Chrome on a Mac and on Linux, and replays its recordings with the real mouse. It runs when the app or the page changes, and also starts the app itself and works it with its hotkeys. To run it on your own computer, which takes over your mouse for a minute:
 
 ```bash
 python -m pip install playwright pynput
 ```
 
 ```bash
-python .github/scripts/replay_test.py
+python .github/scripts/replay_test.py --app
 ```
 
 ### Publishing a release
 
-The **Build apps** workflow (`.github/workflows/build.yml`) builds the app on Windows, macOS and Linux, checks that each one starts, and attaches them to a GitHub Release.
+The **Build apps** workflow (`.github/workflows/build.yml`) builds the app on Windows, macOS and Linux, checks that each one starts and that the Mac app records and repeats, and attaches them to a GitHub Release.
 
 1. Set the new version in both `pyproject.toml` and `rinsenrepeat/__init__.py`, and merge that into `main`.
 2. On GitHub, open the **Actions** tab, pick **Build apps**, click **Run workflow**, tick **Publish a release** and click **Run workflow**. Pushing a tag named after the version, such as `v1.2.0`, does the same.
