@@ -6,16 +6,18 @@ import logging
 import sys
 import threading
 import time
+from bisect import bisect_right
 from collections import deque
 from dataclasses import dataclass
-from typing import Callable, List, Optional
+from itertools import accumulate
+from typing import Callable, List, Optional, Tuple
 
 from .storage import Click, Move, Recording
 
 log = logging.getLogger(__name__)
 
 MIN_HOLD = 0.015          # seconds a button stays down, or up between clicks, at the very least
-DOUBLE_CLICK_TIME = 0.5   # presses closer than this count as a double click (macOS)
+DOUBLE_CLICK_TIME = 0.5   # presses recorded closer together than this were a double click
 DOUBLE_CLICK_DISTANCE = 4
 DRAG_DISTANCE = 4         # a button let go further away than this was a drag
 DRAG_STEP = 0.015         # seconds between the moves that fill in a drag
@@ -32,6 +34,7 @@ class Step:
     x: Optional[int] = 0    # a release with no position lets go wherever the pointer is
     y: Optional[int] = 0
     button: str = ""
+    count: int = 1          # for a press: 2 if it makes a double click, 3 a triple, and so on
 
     def sort_key(self):
         return (self.time, _ORDER[self.kind])
@@ -42,20 +45,69 @@ def build_timeline(recording: Recording, speed: float = 1.0,
     """Turn a recording into timed steps, in seconds from the start of a run."""
     speed = max(float(speed), 0.01)
     clicks = sorted(recording.clicks, key=lambda c: c.time)
+    runs = _quick_runs(clicks)
+    at = _playback_clock(clicks, runs, speed)
     offset = clicks[0].time if (skip_initial_wait and clicks) else 0.0
+    begin = at(offset)
     steps: List[Step] = []
     for move in recording.moves:
         if move.time >= offset:
-            steps.append(Step((move.time - offset) / speed, "move", move.x, move.y))
-    for click in clicks:
-        down = (click.time - offset) / speed
-        up = max((click.time + click.hold - offset) / speed, down + MIN_HOLD)
-        steps.append(Step(down, "press", click.x, click.y, click.button))
+            steps.append(Step(at(move.time) - begin, "move", move.x, move.y))
+    count, last_down = 0, 0.0
+    for click, first in ((clicks[i], i == run[0]) for run in runs for i in run):
+        down = at(click.time) - begin
+        up = max(at(click.time + click.hold) - begin, down + MIN_HOLD)
+        count = 1 if first or down - last_down > DOUBLE_CLICK_TIME else count + 1
+        last_down = down
+        steps.append(Step(down, "press", click.x, click.y, click.button, count))
         steps.append(Step(up, "release", click.release_x, click.release_y, click.button))
         if _needs_path(click, recording.moves):
             steps.extend(_glide(click, down, up))
     steps.sort(key=Step.sort_key)
     return steps
+
+
+def _quick_runs(clicks: List[Click]) -> List[List[int]]:
+    """Group the clicks: those that made one double, triple... click when recorded go together."""
+    runs: List[List[int]] = []
+    for i, click in enumerate(clicks):
+        last = clicks[i - 1] if i else None
+        if (last is not None and last.button == click.button
+                and click.time - last.time <= DOUBLE_CLICK_TIME
+                and abs(click.x - last.x) <= DOUBLE_CLICK_DISTANCE
+                and abs(click.y - last.y) <= DOUBLE_CLICK_DISTANCE):
+            runs[-1].append(i)
+        else:
+            runs.append([i])
+    return runs
+
+
+def _playback_clock(clicks: List[Click], runs: List[List[int]],
+                    speed: float) -> Callable[[float], float]:
+    """How to turn a time in the recording into a time in the replay.
+
+    That's the time divided by the speed, except that slow motion leaves double
+    and triple clicks at their recorded pace: slowed down, they would come apart
+    into single clicks. Longer runs are just fast clicking, and do slow down.
+    """
+    kept = []  # (begin, end) of the stretches that keep their recorded pace
+    if speed < 1:
+        kept = [(clicks[run[0]].time, clicks[run[-1]].time + clicks[run[-1]].hold)
+                for run in runs if len(run) in (2, 3)]
+        # Holding one button while clicking another can make two stretches overlap.
+        kept = [(begin, min([end] + [b for b, _ in kept[i + 1:i + 2]]))
+                for i, (begin, end) in enumerate(kept)]
+    begins = [begin for begin, _ in kept]
+    before = list(accumulate((end - begin for begin, end in kept), initial=0.0))
+
+    def at(when: float) -> float:
+        i = bisect_right(begins, when)
+        same = before[i]
+        if i:
+            same -= max(0.0, kept[i - 1][1] - when)
+        return (when - same) / speed + same
+
+    return at
 
 
 def _needs_path(click: Click, moves: List[Move]) -> bool:
@@ -174,7 +226,6 @@ class Player:
         self._changed = {}      # button -> when we last pressed it or let it go
         self._placed = deque()  # (time, x, y): where we put the pointer lately
         self._reason = "finished"
-        self._last_press = None  # (button, x, y, time, count)
 
     # -- control ------------------------------------------------------------
 
@@ -239,7 +290,7 @@ class Player:
                 if step.button in self._held:  # never press a button that's already down
                     self.mouse.release(step.button)
                     self._held.discard(step.button)
-                self.mouse.press(step.button, self._click_count(step))
+                self.mouse.press(step.button, step.count)
                 self._held.add(step.button)
                 self._changed[step.button] = self._clock()
             elif step.button in self._held:
@@ -259,17 +310,6 @@ class Player:
         some programs miss clicks like that.
         """
         return self._wait_until(self._changed.get(button, float("-inf")) + MIN_HOLD)
-
-    def _click_count(self, step: Step) -> int:
-        now = self._clock()
-        count = 1
-        last = self._last_press
-        if (last and last[0] == step.button and now - last[3] <= DOUBLE_CLICK_TIME
-                and abs(step.x - last[1]) <= DOUBLE_CLICK_DISTANCE
-                and abs(step.y - last[2]) <= DOUBLE_CLICK_DISTANCE):
-            count = last[4] + 1
-        self._last_press = (step.button, step.x, step.y, now, count)
-        return count
 
     def _move(self, x, y) -> None:
         now = self._clock()

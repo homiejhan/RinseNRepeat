@@ -132,6 +132,45 @@ def test_keeps_recorded_timing():
     assert 0.29 <= times[1] - times[0] <= 0.3 + LATE
 
 
+def presses(rec, **options):
+    return [(round(s.time, 3), s.count) for s in build_timeline(rec, **options) if s.kind == "press"]
+
+
+def test_double_clicks_stay_double_clicks_at_any_speed():
+    # A click, a double click on the same spot 0.8 s later, and a click after that.
+    rec = quick([(0.0, 5, 5, "left"), (0.8, 5, 5, "left"), (1.0, 5, 6, "left"), (2.0, 5, 5, "left")])
+    assert [count for _, count in presses(rec)] == [1, 1, 2, 1]
+    # Faster, everything comes closer together but means the same.
+    assert presses(rec, speed=4) == [(0.0, 1), (0.2, 1), (0.25, 2), (0.5, 1)]
+    # Slower, the double click keeps its pace: from 0.8 to 1.01 s takes 0.21 s.
+    assert presses(rec, speed=0.25) == [(0.0, 1), (3.2, 1), (3.4, 2), (round(3.41 + 0.99 * 4, 3), 1)]
+
+
+def test_a_click_elsewhere_or_with_the_other_button_is_not_a_double_click():
+    rec = quick([(0.0, 5, 5, "left"), (0.2, 50, 5, "left"), (0.4, 50, 5, "right"), (0.6, 50, 5, "left")])
+    assert [count for _, count in presses(rec)] == [1, 1, 1, 1]
+
+
+def test_fast_clicking_on_one_spot_does_slow_down():
+    rec = quick([(i * 0.2, 5, 5, "left") for i in range(5)])
+    assert presses(rec) == [(round(i * 0.2, 3), i + 1) for i in range(5)]
+    assert presses(rec, speed=0.25) == [(round(i * 0.8, 3), 1) for i in range(5)]
+
+
+def test_slow_motion_keeps_everything_in_order():
+    # A double click of one button while the other is held, with movement throughout.
+    rec = Recording(clicks=[Click(0.5, 9, 9, "right", 1.5), Click(1.0, 9, 9, "left", 0.05),
+                            Click(1.2, 9, 9, "left", 0.9), Click(1.9, 9, 9, "right", 0.05),
+                            Click(2.05, 9, 9, "right", 0.1)],
+                    moves=[Move(i / 10, i, i) for i in range(22)])
+    for speed in (0.25, 0.5, 0.75):
+        steps = build_timeline(rec, speed=speed)
+        moves = [s.x for s in steps if s.kind == "move"]
+        assert moves == sorted(moves) and len(moves) == 22
+        times = [s.time for s in steps if s.kind == "press"]
+        assert times == sorted(times) and times[0] == 0.5 / speed
+
+
 def test_a_late_press_is_still_held_and_let_go_between_clicks():
     # A busy computer runs the player late. If it then rushed to catch up, a button
     # would be down, or up, for no time at all, and programs miss clicks like that.
