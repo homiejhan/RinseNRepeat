@@ -86,7 +86,9 @@ class App:
 
     def _collect_garbage(self) -> None:
         # Automatic garbage collection is off (see main), so clean up here, on Tk's thread.
-        gc.collect()
+        # It holds up every thread, for 0.15 s with an hour of mouse movement: not during a replay.
+        if self.state != "playing":
+            gc.collect()
         self.root.after(GC_INTERVAL_MS, self._collect_garbage)
 
     def _start_keyboard(self) -> None:
@@ -99,6 +101,7 @@ class App:
                 "RinseNRepeat couldn't listen for hotkeys, so use the buttons instead.\n\n%s" % exc,
                 parent=self.root)
             return
+        log.info("ready for hotkeys" if self.keyboard.trusted else "hotkeys need macOS's permission")
         if not self.keyboard.trusted:
             messagebox.showwarning("Permission needed", MAC_PERMISSIONS, parent=self.root)
 
@@ -298,9 +301,8 @@ class App:
 
     def start_recording(self) -> None:
         self.recorder.set_ignore_regions([self._window_rect()])
-        record_moves = bool(self.settings["record_mouse_movement"])
-        self.recorder.start(record_moves=record_moves)
-        self.mouse_hook = MouseHook(self.recorder, record_moves=record_moves)
+        self.recorder.start(record_moves=bool(self.settings["record_mouse_movement"]))
+        self.mouse_hook = MouseHook(self.recorder)
         try:
             self.mouse_hook.start()
         except Exception as exc:

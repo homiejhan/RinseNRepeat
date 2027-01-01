@@ -33,6 +33,9 @@ class FakeMouse:
         self.log = []
         self.lock = threading.Lock()
 
+    def warm_up(self):
+        pass
+
     def position(self):
         return self.pos
 
@@ -90,8 +93,8 @@ def drag_moves(timeline):
 def test_a_drag_without_a_recorded_path_glides_to_where_it_ends():
     drag = Click(1.0, 100, 200, "left", 0.5, release_x=300, release_y=100)
     timeline = build_timeline(Recording(clicks=[drag]))
-    assert timeline[0].kind == "press" and timeline[-1].kind == "release"
-    moves = drag_moves(timeline)
+    assert timeline[1].kind == "press" and timeline[-1].kind == "release"
+    moves = drag_moves(timeline[1:])   # the one before it takes the pointer to where the drag starts
     assert len(moves) >= 20
     assert moves[-1][1:] == (300, 100) and moves[-1][0] < 1.5   # there before letting go
     assert all(1.0 < t for t, x, y in moves)
@@ -114,9 +117,20 @@ def test_no_path_is_made_up_for_clicks_or_for_drags_that_have_one():
     assert drag_moves(build_timeline(Recording(clicks=[drag], moves=path))) == [(0.5, 50, 80)]
 
 
-# The player never acts early, but a timed wait can end late when the computer
-# is busy: on GitHub's macOS runners a 30 ms wait ends up to 85 ms late. So the
-# timing tests are strict about early and allow this much for late.
+def test_arrives_before_it_clicks():
+    clicks = [Click(1.0, 10, 20, "left", 0.1), Click(1.3, 30, 40, "left", 0.1),
+              Click(1.44, 30, 40, "left", 0.1), Click(3.0, 50, 60, "left", 0.1)]
+    steps = build_timeline(Recording(clicks=clicks))
+    moves = [(round(s.time, 2), s.x, s.y) for s in steps if s.kind == "move"]
+    # 0.1 s early, or halfway from the click before if that's sooner; a double click stays put
+    assert moves == [(0.9, 10, 20), (1.2, 30, 40), (2.9, 50, 60)]
+    # A recorded way there is left as it is.
+    steps = build_timeline(Recording(clicks=clicks[:1], moves=[Move(0.5, 5, 5)]))
+    assert [(s.time, s.x) for s in steps if s.kind == "move"] == [(0.5, 5)]
+
+
+# The player never acts early, but on a busy computer a wait can end late. So
+# the timing tests are strict about early and allow this much for late.
 LATE = 0.15
 
 
@@ -130,6 +144,22 @@ def test_keeps_recorded_timing():
     player.start()
     player.join(5)
     assert 0.29 <= times[1] - times[0] <= 0.3 + LATE
+
+
+def test_is_usually_right_on_time():
+    rec = quick([(i * 0.037, 1, 1, "left") for i in range(30)])
+    times = []
+    mouse = FakeMouse()
+    mouse.press = lambda b, count=1: times.append(time.perf_counter())
+    player = Player(rec, mouse)
+    player.start()
+    player.join(10)
+    late = sorted(t - times[0] - i * 0.037 for i, t in enumerate(times))
+    assert late[-1] - late[0] < LATE
+    # Without on_time, a Mac is typically 20 ms late and Windows 8 ms.
+    assert late[len(late) * 3 // 4] - late[0] < 0.005
+    typical, worst = player.lateness()
+    assert 0 <= typical < 5 and typical <= worst
 
 
 def presses(rec, **options):
@@ -149,6 +179,59 @@ def test_double_clicks_stay_double_clicks_at_any_speed():
 def test_a_click_elsewhere_or_with_the_other_button_is_not_a_double_click():
     rec = quick([(0.0, 5, 5, "left"), (0.2, 50, 5, "left"), (0.4, 50, 5, "right"), (0.6, 50, 5, "left")])
     assert [count for _, count in presses(rec)] == [1, 1, 1, 1]
+
+
+def test_sped_up_drags_leave_other_programs_time():
+    drag = Click(2.0, 0, 0, "left", 0.8, release_x=400, release_y=0)
+    quick_drag = Click(4.0, 0, 0, "left", 0.2, release_x=400, release_y=0)
+    rec = Recording(clicks=[drag, quick_drag, Click(6.0, 9, 9, "left", 0.1)],
+                    moves=[Move(2.4, 123, 77)])
+
+    def times(speed):
+        return [(s.kind, round(s.time, 3)) for s in build_timeline(rec, speed)
+                if s.kind != "move" or s.y == 77]
+    # at 4x: 0.4 s for the first and its own 0.2 s for the second; all else is 4 times as fast
+    assert times(4) == [("press", 0.5), ("move", 0.7), ("release", 0.9),
+                        ("press", 1.2), ("release", 1.4), ("press", 1.85), ("release", 1.875)]
+    assert times(1)[0] == ("press", 2.0) and times(1)[2] == ("release", 2.8)
+    assert times(0.5)[0] == ("press", 4.0) and times(0.5)[2] == ("release", 5.6)
+
+
+def test_does_not_rush_after_a_hiccup():
+    path = [Move(0.1 + i * 0.01, i, 0) for i in range(30)]
+    rec = Recording(clicks=[Click(0.05, 0, 0, "left", 0.5, 29, 0)], moves=path)
+    mouse, times = FakeMouse(), []
+
+    def move_to(x, y):
+        times.append(time.perf_counter())
+        if x == 10:
+            time.sleep(0.15)   # the computer is busy for a moment
+    mouse.move_to = move_to
+    player = Player(rec, mouse, stop_on_mouse_move=False)
+    player.start()
+    player.join(5)
+    gaps = [b - a for a, b in zip(times, times[1:])]
+    assert sum(gap < 0.003 for gap in gaps) <= 3    # rushing would make 14 of them
+    assert player.lateness()[1] > 100
+
+
+def test_late_waits_do_not_stretch_a_drag():
+    path = [Move(0.1 + i * 0.008, i, 0) for i in range(100)]
+    rec = Recording(clicks=[Click(0.05, 0, 0, "left", 0.9, 99, 0)], moves=path)
+    player = Player(rec, FakeMouse(), stop_on_mouse_move=False)
+    wait = player._wait_until
+
+    def late_wait(deadline):
+        early = time.perf_counter() < deadline
+        result = wait(deadline)
+        if early:
+            time.sleep(0.05)
+        return result
+    player._wait_until = late_wait
+    began = time.perf_counter()
+    player.start()
+    player.join(10)
+    assert time.perf_counter() - began < 0.95 + 0.3 + LATE
 
 
 def test_fast_clicking_on_one_spot_does_slow_down():

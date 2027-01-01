@@ -6,8 +6,9 @@ import logging
 import sys
 import threading
 import time
-from bisect import bisect_right
+from bisect import bisect_left, bisect_right
 from collections import deque
+from contextlib import contextmanager
 from dataclasses import dataclass
 from itertools import accumulate
 from typing import Callable, List, Optional, Tuple
@@ -20,7 +21,11 @@ MIN_HOLD = 0.015          # seconds a button stays down, or up between clicks, a
 DOUBLE_CLICK_TIME = 0.5   # presses recorded closer together than this were a double click
 DOUBLE_CLICK_DISTANCE = 4
 DRAG_DISTANCE = 4         # a button let go further away than this was a drag
-DRAG_STEP = 0.015         # seconds between the moves that fill in a drag
+DRAG_STEP = 0.008         # seconds between the moves that fill in a drag
+MIN_DRAG = 0.4            # seconds a drag lasts at the very least when sped up, unless it was quicker
+MAX_LATE = 0.03           # seconds behind from which the rest is put off, not rushed...
+MAX_PUT_OFF = 0.25        # ...until a run has been put off by this much, plus 5% of its length
+ARRIVE = 0.1              # seconds the pointer is in place before a click, if there's time
 POINTER_LAG = 0.25        # seconds the system may take to report where we put the pointer
 
 # Ties at the same instant: let go of buttons first, then move, then press.
@@ -53,16 +58,27 @@ def build_timeline(recording: Recording, speed: float = 1.0,
     for move in recording.moves:
         if move.time >= offset:
             steps.append(Step(at(move.time) - begin, "move", move.x, move.y))
+    moved = sorted(move.time for move in recording.moves)
+
+    def moves_between(begin, end):
+        return bisect_right(moved, begin) < bisect_left(moved, end)
+
     count, last_down = 0, 0.0
+    free, free_since = 0.0, offset  # when every button was up again: replayed, and recorded
     for click, first in ((clicks[i], i == run[0]) for run in runs for i in run):
         down = at(click.time) - begin
         up = max(at(click.time + click.hold) - begin, down + MIN_HOLD)
         count = 1 if first or down - last_down > DOUBLE_CLICK_TIME else count + 1
         last_down = down
+        if first and down > free and not moves_between(free_since, click.time):
+            # Without the way there, don't arrive and click in the same instant:
+            # menus and buttons first have to notice the pointer is on them.
+            steps.append(Step(down - min(ARRIVE, (down - free) / 2), "move", click.x, click.y))
         steps.append(Step(down, "press", click.x, click.y, click.button, count))
         steps.append(Step(up, "release", click.release_x, click.release_y, click.button))
-        if _needs_path(click, recording.moves):
+        if _is_drag(click) and not moves_between(click.time, click.time + click.hold):
             steps.extend(_glide(click, down, up))
+        free, free_since = max(free, up), max(free_since, click.time + click.hold)
     steps.sort(key=Step.sort_key)
     return steps
 
@@ -86,43 +102,48 @@ def _playback_clock(clicks: List[Click], runs: List[List[int]],
                     speed: float) -> Callable[[float], float]:
     """How to turn a time in the recording into a time in the replay.
 
-    That's the time divided by the speed, except that slow motion leaves double
-    and triple clicks at their recorded pace: slowed down, they would come apart
-    into single clicks. Longer runs are just fast clicking, and do slow down.
+    That's the time divided by the speed, except for two things. Slow motion
+    leaves double and triple clicks at their recorded pace: slowed down, they
+    would come apart into single clicks. (Longer runs are just fast clicking, and
+    do slow down.) And speeding up leaves drags MIN_DRAG seconds, because other
+    programs take a moment to pick something up and to see where it's dropped.
     """
-    kept = []  # (begin, end) of the stretches that keep their recorded pace
+    own = []  # (begin, end, speed) of the stretches with a speed of their own
     if speed < 1:
-        kept = [(clicks[run[0]].time, clicks[run[-1]].time + clicks[run[-1]].hold)
-                for run in runs if len(run) in (2, 3)]
-        # Holding one button while clicking another can make two stretches overlap.
-        kept = [(begin, min([end] + [b for b, _ in kept[i + 1:i + 2]]))
-                for i, (begin, end) in enumerate(kept)]
-    begins = [begin for begin, _ in kept]
-    before = list(accumulate((end - begin for begin, end in kept), initial=0.0))
+        own = [(clicks[run[0]].time, clicks[run[-1]].time + clicks[run[-1]].hold, 1.0)
+               for run in runs if len(run) in (2, 3)]
+    elif speed > 1:
+        own = [(c.time, c.time + c.hold, max(1.0, min(speed, c.hold / MIN_DRAG)))
+               for c in clicks if _is_drag(c)]
+    # Holding one button while using the other can make two stretches overlap.
+    own = [(begin, min([end] + [b for b, _, _ in own[i + 1:i + 2]]), pace)
+           for i, (begin, end, pace) in enumerate(own)]
+    begins = [begin for begin, _, _ in own]
+    extra = [1 / pace - 1 / speed for _, _, pace in own]  # for each second of the stretch
+    before = list(accumulate(((end - begin) * more for (begin, end, _), more in zip(own, extra)),
+                             initial=0.0))
 
     def at(when: float) -> float:
         i = bisect_right(begins, when)
-        same = before[i]
+        late = before[i]
         if i:
-            same -= max(0.0, kept[i - 1][1] - when)
-        return (when - same) / speed + same
+            late -= max(0.0, own[i - 1][1] - when) * extra[i - 1]
+        return when / speed + late
 
     return at
 
 
-def _needs_path(click: Click, moves: List[Move]) -> bool:
-    """True for a drag that was recorded without the pointer's path."""
+def _is_drag(click: Click) -> bool:
     if click.release_x is None or click.release_y is None:
         return False
-    if (abs(click.release_x - click.x) <= DRAG_DISTANCE
-            and abs(click.release_y - click.y) <= DRAG_DISTANCE):
-        return False
-    return not any(click.time < m.time < click.time + click.hold for m in moves)
+    return (abs(click.release_x - click.x) > DRAG_DISTANCE
+            or abs(click.release_y - click.y) > DRAG_DISTANCE)
 
 
 def _glide(click: Click, down: float, up: float) -> List[Step]:
-    """Moves in a straight line from the press to the release.
+    """Moves in a straight line from the press to the release, for a drag without a path.
 
+    (Before version 1.2.0, recordings had a drag's path only if they had all movement.)
     Programs only start a drag, or notice what it is over, when they see the
     pointer move, so jumping to the end can leave nothing dragged. The pointer
     arrives a little early, to be resting on the target when it lets go.
@@ -135,30 +156,27 @@ def _glide(click: Click, down: float, up: float) -> List[Step]:
             for i in range(1, count + 1)]
 
 
-def _mac_controller():
-    """pynput's mouse, but pressing where we just put the pointer.
+@contextmanager
+def on_time():
+    """While this is open, have the current thread's waits end when they should."""
+    close = lambda: None
+    try:
+        if sys.platform == "darwin":
+            from . import mac
 
-    pynput presses and releases wherever macOS says the pointer is. macOS can
-    say so tens of milliseconds late, which would click the previous spot.
-    """
-    from pynput.mouse import Controller
+            close = mac.begin_activity("Repeating a recording")
+            mac.wake_on_time()
+        elif sys.platform == "win32":  # where waits otherwise come in steps of 15.6 ms
+            import ctypes
 
-    class MacController(Controller):
-        placed = None  # (x, y, time) of our latest move
-
-        def _position_set(self, pos):
-            super()._position_set(pos)
-            self.placed = (pos[0], pos[1], time.perf_counter())
-
-        def _position_get(self):
-            if self.placed and time.perf_counter() - self.placed[2] < POINTER_LAG:
-                return self.placed[:2]
-            return self.reported()
-
-        def reported(self):
-            return super()._position_get()
-
-    return MacController()
+            ctypes.windll.winmm.timeBeginPeriod(1)
+            close = lambda: ctypes.windll.winmm.timeEndPeriod(1)
+    except Exception:  # it still works, only less precisely
+        log.exception("could not get precise timing")
+    try:
+        yield
+    finally:
+        close()
 
 
 class PynputMouse:
@@ -167,8 +185,15 @@ class PynputMouse:
     def __init__(self):
         from pynput.mouse import Button, Controller
 
-        self._mouse = _mac_controller() if sys.platform == "darwin" else Controller()
+        if sys.platform == "darwin":
+            from .mac import MouseController as Controller
+        self._mouse = Controller()
         self._buttons = {"left": Button.left, "right": Button.right}
+
+    def warm_up(self):
+        """Get what only happens the first time out of the way, without moving the pointer."""
+        if sys.platform == "darwin":  # where an app's first move can take 0.2 s
+            self.move_to(*self.position())
 
     def position(self):
         """Where the system says the pointer is, which can be a moment behind move_to."""
@@ -225,6 +250,8 @@ class Player:
         self._held = set()
         self._changed = {}      # button -> when we last pressed it or let it go
         self._placed = deque()  # (time, x, y): where we put the pointer lately
+        self._late = deque(maxlen=10_000)  # how late the latest steps were, in seconds
+        self._latest = (0.0, 0.0)          # the latest of them all, and when in the run that was
         self._reason = "finished"
 
     # -- control ------------------------------------------------------------
@@ -247,9 +274,14 @@ class Player:
     # -- the run loop -------------------------------------------------------
 
     def run(self) -> None:
+        with on_time():
+            self._run()
+
+    def _run(self) -> None:
         reason = "finished"
         try:
             timeline = build_timeline(self.recording, self.speed, self.skip_initial_wait)
+            self.mouse.warm_up()
             while self.repeats is None or self.runs_done < self.repeats:
                 number = self.runs_done + 1
                 if self.repeats is None:
@@ -274,13 +306,30 @@ class Player:
             reason = "error"
         finally:
             self._release_all()
+            if self._late:
+                log.info("timing: typically %.1f ms late, at worst %.1f ms (%.1f s into a run)",
+                         *self.lateness(), self._latest[1])
             self.on_done(reason, self.runs_done)
+
+    def lateness(self) -> Tuple[float, float]:
+        """How late the steps were, in milliseconds: typically, and at worst."""
+        late = sorted(self._late) or [0.0]
+        return late[len(late) // 2] * 1000, self._latest[0] * 1000
 
     def _play_once(self, timeline: List[Step]) -> bool:
         start = self._clock()
+        put_off = 0.0
         for step in timeline:
             if not self._wait_until(start + step.time):
                 return False
+            due = start + step.time
+            late = self._clock() - due
+            if late > MAX_LATE and put_off + late < MAX_PUT_OFF + step.time * 0.05:
+                # The computer was busy. Carry on from here at the same pace: rushing to
+                # catch up would squash the next clicks and drags together. There's a limit,
+                # or a drag would take forever on a computer where every wait ends late.
+                start += late
+                put_off += late
             if step.kind == "move":
                 self._move(step.x, step.y)
             elif step.kind == "press":
@@ -301,6 +350,9 @@ class Player:
                 self.mouse.release(step.button)
                 self._held.discard(step.button)
                 self._changed[step.button] = self._clock()
+            late = self._clock() - due  # when it was done, in case that took a while
+            self._late.append(late)
+            self._latest = max(self._latest, (late, step.time))
         return True
 
     def _let_settle(self, button: str) -> bool:
