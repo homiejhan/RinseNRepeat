@@ -254,6 +254,22 @@ class HotkeyManager:
         return False
 
 
+def _mac_listener_class():
+    """pynput's keyboard listener, without its keyboard layout lookup.
+
+    pynput looks the layout up on the listener's own thread, and then never
+    uses it. macOS only allows that on the main thread, and can end the whole
+    app over it, so skip it.
+    """
+    from pynput import keyboard
+
+    class MacListener(keyboard.Listener):
+        def _run(self):
+            super(keyboard.Listener, self)._run()  # past keyboard.Listener's own _run
+
+    return MacListener
+
+
 class KeyboardHook:
     """Feeds system-wide key events into a HotkeyManager, using pynput.
 
@@ -280,9 +296,8 @@ class KeyboardHook:
                 self._get_key_state = None
             self._listener = keyboard.Listener(win32_event_filter=self._win32_filter)
         else:
-            self._listener = keyboard.Listener(
-                on_press=self._on_press, on_release=self._on_release
-            )
+            listener = _mac_listener_class() if sys.platform == "darwin" else keyboard.Listener
+            self._listener = listener(on_press=self._on_press, on_release=self._on_release)
         self._listener.daemon = True
         self._listener.start()
         self._listener.wait()
