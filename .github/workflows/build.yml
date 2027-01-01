@@ -92,13 +92,16 @@ jobs:
           esac
 
       # Works the built app with its hotkeys: it repeats the test page's recordings,
-      # records some clicks and repeats those.
+      # records some clicks and repeats those. main_thread_only.c makes this Mac as
+      # strict as the strictest ones, where the app would otherwise crash as it opens.
       - name: Record and repeat with the Mac app
         if: runner.os == 'macOS'
         run: |
           test "$(plutil -extract CFBundleShortVersionString raw dist/RinseNRepeat.app/Contents/Info.plist)" = "${{ steps.version.outputs.version }}"
           python -m pip install playwright
-          python .github/scripts/replay_test.py --app dist/RinseNRepeat.app/Contents/MacOS/RinseNRepeat --runs 1 --ignore-timing
+          clang -dynamiclib -framework Carbon -o "$RUNNER_TEMP/strict.dylib" .github/scripts/main_thread_only.c
+          DYLD_INSERT_LIBRARIES="$RUNNER_TEMP/strict.dylib" python .github/scripts/smoke_test.py dist/RinseNRepeat.app/Contents/MacOS/RinseNRepeat
+          DYLD_INSERT_LIBRARIES="$RUNNER_TEMP/strict.dylib" python .github/scripts/replay_test.py --app dist/RinseNRepeat.app/Contents/MacOS/RinseNRepeat --runs 1 --ignore-timing
 
       - name: Package
         shell: bash
