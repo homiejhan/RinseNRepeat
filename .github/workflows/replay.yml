@@ -46,22 +46,21 @@ jobs:
       - name: Install dependencies
         run: python -m pip install -r requirements.txt playwright
 
-      # GitHub's Macs wake sleeping threads up to 85 ms late, so timing isn't judged there.
       - name: Record and repeat with the app (macOS)
         if: runner.os == 'macOS'
-        run: python .github/scripts/replay_test.py --app --ignore-timing --screenshot board.png
+        run: python .github/scripts/replay_test.py --app --screenshot board.png
 
       - name: Replay fast and in slow motion (macOS)
         if: runner.os == 'macOS' && !cancelled()
         run: |
-          python .github/scripts/replay_test.py --ignore-timing --speed 4 --screenshot board-fast.png
-          python .github/scripts/replay_test.py --ignore-timing --speed 0.5 --runs 1 --screenshot board-slow.png
+          python .github/scripts/replay_test.py --speed 4 --screenshot board-fast.png
+          python .github/scripts/replay_test.py --speed 0.5 --runs 1 --screenshot board-slow.png
 
       - name: Replay in Safari's engine (macOS)
         if: runner.os == 'macOS' && !cancelled()
         run: |
           python -m playwright install webkit
-          python .github/scripts/replay_test.py --ignore-timing --webkit --screenshot board-webkit.png
+          python .github/scripts/replay_test.py --webkit --screenshot board-webkit.png
 
       - name: Record and repeat with the app, then replay fast and in slow motion (Linux)
         if: runner.os == 'Linux'

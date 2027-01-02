@@ -10,13 +10,20 @@ page makes for this screen and replays them with the app's own player. With
 the page's recordings, then records some clicks, saves them and repeats those.
 Either way it moves the mouse, so leave it alone meanwhile.
 
+The player has to be typically within 5 ms of the recorded times. Of what the
+page sees, one result may be late: now and then the system holds up a single
+step, or passes a click on 0.1 s after it was sent.
+
 Set CHROME to use a browser that isn't Google Chrome. On Linux, run it under
 xvfb-run -s "-screen 0 1440x900x24".
 """
 
 import argparse
 import json
+import math
 import os
+import re
+import signal
 import statistics
 import subprocess
 import sys
@@ -33,6 +40,7 @@ from rinsenrepeat.player import Player, PynputMouse  # noqa: E402
 from rinsenrepeat.storage import Recording, RecordingStore, save_settings  # noqa: E402
 
 PAGE = ROOT / "test-page" / "RinseNRepeat-test-page.html"
+TYPICAL = 5  # ms the player may typically be late
 NAMES = ["Clicks", "Buttons", "Drags", "Paths", "Fast clicks", "Your own"]
 OWN = NAMES.index("Your own")
 
@@ -131,6 +139,9 @@ def play(page, options) -> list:
     player.start()
     while player.running:
         page.wait_for_timeout(100)
+    print("player: typically %.1f ms late, at worst %.1f ms" % player.lateness())
+    if player.lateness()[0] > TYPICAL and not options.ignore_timing:
+        return ["the player was typically %.1f ms late" % player.lateness()[0]]
     if ended != [("finished", options.runs)]:
         return ["playback ended with %s %s" % (ended, player.error or "")]
     return []
@@ -173,20 +184,21 @@ def use_app(page, options) -> list:
         mouse.move_to(x, y)
         page.wait_for_timeout(120)
         mouse.press(button)
-        for i in range(1, 11):
-            page.wait_for_timeout(20)
-            if to:
-                mouse.move_to(x + (to[0] - x) * i // 10, y + (to[1] - y) * i // 10)
+        page.wait_for_timeout(200)
+        for i in range(1, 101 if to else 0):  # a wavy path, with a point every 8 ms like a real mouse
+            time.sleep(0.008)
+            mouse.move_to(x + (to[0] - x) * i // 100,
+                          y + (to[1] - y) * i // 100 + round(60 * math.sin(i / 100 * 4 * math.pi)))
         page.wait_for_timeout(60)
         mouse.release(button)
         page.wait_for_timeout(350)
 
     app = subprocess.Popen(options.app or [sys.executable, str(ROOT / "run.py")],
-                           env=dict(os.environ, RINSENREPEAT_HOME=str(home)))
+                           env=dict(os.environ, RINSENREPEAT_HOME=str(home), PYTHONFAULTHANDLER="1"))
     problems = []
     try:
-        wait_for("starting", 40)
-        page.wait_for_timeout(3000)
+        wait_for("ready for hotkeys", 60)
+        page.wait_for_timeout(1000)
         if sys.platform == "darwin":
             mac_window(activate=False)
         tap(Key.f6)      # asks how often to repeat "Test all"
@@ -222,6 +234,9 @@ def use_app(page, options) -> list:
         problems.append(str(exc))
         if options.screenshot:
             screenshot(options.screenshot + ".screen.png")
+        if app.poll() is None and sys.platform != "win32":
+            app.send_signal(signal.SIGABRT)  # has Python print what each thread was doing
+            page.wait_for_timeout(1000)
     finally:
         if app.poll() is None:
             app.kill()
@@ -231,6 +246,9 @@ def use_app(page, options) -> list:
         print("--- rinsenrepeat.log ---\n" + log() + "---")
     if " ERROR " in log() or log().count("finished after %d" % options.runs) != 2:
         problems.append("the log shows a repeat that didn't finish, or an error")
+    typical = [float(ms) for ms in re.findall(r"timing: typically ([\d.]+) ms", log())]
+    if max(typical, default=0) > TYPICAL and not options.ignore_timing:
+        problems.append("the app was typically %.1f ms late" % max(typical))
     return problems
 
 
@@ -244,7 +262,7 @@ def main() -> int:
     options.add_argument("--webkit", action="store_true",
                          help="use Safari's engine (python -m playwright install webkit)")
     options.add_argument("--ignore-timing", action="store_true",
-                         help="for machines whose timers run late, such as GitHub's Macs")
+                         help="for computers too busy to keep time")
     options = options.parse_args()
 
     with sync_playwright() as p:
@@ -265,17 +283,22 @@ def main() -> int:
         seen = sum(run["test"] == i for run in runs)
         if seen != options.runs:
             problems.append("%s was seen %d times, not %d" % (NAMES[i], seen, options.runs))
+    late = sum("timing was off" in w for run in runs for w in run["wrong"])
+    allow_late = options.ignore_timing or late == 1
     for run in runs:
-        wrong = [w for w in run["wrong"] if not (options.ignore_timing and "timing was off" in w)]
-        print("%-12s miss %4.1f px   timing %3d ms at %gx   %s"
-              % (NAMES[run["test"]], run["miss"], run["late"], run["speed"],
+        wrong = [w for w in run["wrong"] if not (allow_late and "timing was off" in w)]
+        print("%-12s miss %4.1f px   path %4.1f px   timing %3d ms at %gx   %s"
+              % (NAMES[run["test"]], run["miss"], run["stray"], run["late"], run["speed"],
                  "; ".join(run["wrong"]) or "pass"))
         problems += ["%s: %s" % (NAMES[run["test"]], w) for w in wrong]
-        if wrong:  # where and when each click came, and how long it was held, in ms
+        if run["wrong"]:  # where and when each click came, and how long it was held, in ms
+            print("  path points:", [len(c["path"]) for c in run["raw"]["clicks"]])
             print("  clicks:", " ".join(
                 "%d,%d@%d+%s" % (c["x"], c["y"], c["t"] * 1000,
                                  round(c["hold"] * 1000) if "hold" in c else "?")
                 for c in run["raw"]["clicks"]))
+    if late and allow_late:
+        print("Allowed: %d late result%s" % (late, "s" * (late != 1)))
     print("\n".join("FAILED: " + p for p in problems) or "OK")
     return 1 if problems else 0
 

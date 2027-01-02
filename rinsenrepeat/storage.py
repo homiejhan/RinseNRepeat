@@ -300,7 +300,7 @@ def check_name(raw: str) -> str:
     return name
 
 
-MAX_FILE = 50_000_000  # bytes; hours of recorded mouse movement fit in this
+MAX_FILE = 200_000_000  # bytes; an hour of recorded mouse movement is about 30 MB
 
 
 def read_files(paths: Sequence) -> Tuple[List[Recording], List[str]]:

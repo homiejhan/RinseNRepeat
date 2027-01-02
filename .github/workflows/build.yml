@@ -101,7 +101,7 @@ jobs:
           python -m pip install playwright
           clang -dynamiclib -framework Carbon -o "$RUNNER_TEMP/strict.dylib" .github/scripts/main_thread_only.c
           DYLD_INSERT_LIBRARIES="$RUNNER_TEMP/strict.dylib" python .github/scripts/smoke_test.py dist/RinseNRepeat.app/Contents/MacOS/RinseNRepeat
-          DYLD_INSERT_LIBRARIES="$RUNNER_TEMP/strict.dylib" python .github/scripts/replay_test.py --app dist/RinseNRepeat.app/Contents/MacOS/RinseNRepeat --runs 1 --ignore-timing
+          DYLD_INSERT_LIBRARIES="$RUNNER_TEMP/strict.dylib" python .github/scripts/replay_test.py --app dist/RinseNRepeat.app/Contents/MacOS/RinseNRepeat --runs 1
 
       - name: Package
         shell: bash

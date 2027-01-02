@@ -371,7 +371,7 @@ class SettingsDialog(Dialog):
 
         heading("Recording")
         self.record_moves = tk.BooleanVar(value=settings["record_mouse_movement"])
-        ttk.Checkbutton(body, text="Also record mouse movement (for hovering and dragging)",
+        ttk.Checkbutton(body, text="Also record mouse movement between clicks (for hovering)",
                         variable=self.record_moves).grid(row=row, column=0, columnspan=3, sticky="w")
         row += 1
 

@@ -1,7 +1,8 @@
-"""Recording clicks: where, when, which button, how long it was held and where it was let go."""
+"""Recording clicks and drags: where, when, which button, and the way the pointer went."""
 
 from __future__ import annotations
 
+import sys
 import threading
 import time
 from datetime import datetime
@@ -10,15 +11,20 @@ from typing import Callable, List, Optional, Sequence, Tuple
 from .storage import BUTTONS, Click, Move, Recording
 
 Rect = Tuple[int, int, int, int]  # left, top, right, bottom (inclusive)
+MOVE_INTERVAL = 0.005  # seconds between recorded moves, at least: keeps all of a trackpad's
 
 
 class Recorder:
     """Collects mouse events into a Recording.
 
     ``on_click`` and ``on_move`` are called from the mouse hook's thread;
-    ``start`` and ``stop`` from the app. Clicks inside the ignored regions
-    (the RinseNRepeat window itself) are left out, so pressing its Stop
-    button doesn't end up in the routine.
+    ``start`` and ``stop`` from the app. ``when`` is when it happened, on
+    ``clock``'s clock; without it, that's now. Clicks inside the ignored
+    regions (the RinseNRepeat window itself) are left out, so pressing its
+    Stop button doesn't end up in the routine.
+
+    The pointer's path is always recorded while a button is held, because a
+    drag needs it. The way between clicks is only recorded if asked for.
     """
 
     def __init__(self, clock: Callable[[], float] = time.perf_counter):
@@ -36,7 +42,8 @@ class Recorder:
         self._ignored = set()    # buttons whose press was ignored
         self._record_moves = False
         self._move_interval = 0.0
-        self._last_move = None
+        self._last_move = None   # time of the latest move we kept
+        self._skipped = None     # the move after it, if it came too soon to keep
 
     def set_ignore_regions(self, rects: Sequence[Rect]) -> None:
         with self._lock:
@@ -45,7 +52,7 @@ class Recorder:
     def _ignored_at(self, x, y) -> bool:
         return any(l <= x <= r and t <= y <= b for l, t, r, b in self._ignore)
 
-    def start(self, record_moves: bool = False, move_interval: float = 0.02) -> None:
+    def start(self, record_moves: bool = False, move_interval: float = MOVE_INTERVAL) -> None:
         with self._lock:
             self._reset()
             self._record_moves = record_moves
@@ -61,13 +68,17 @@ class Recorder:
         with self._lock:
             return len(self._clicks)
 
-    def on_click(self, x, y, button: str, pressed: bool) -> None:
+    def _time(self, when: Optional[float]) -> float:
+        return max(0.0, (self._clock() if when is None else when) - self._t0)
+
+    def on_click(self, x, y, button: str, pressed: bool, when: Optional[float] = None) -> None:
         if button not in BUTTONS:
             return
         with self._lock:
             if not self.active:
                 return
-            t = self._clock() - self._t0
+            t = self._time(when)
+            self._keep_skipped()  # where the pointer came to rest before this
             if pressed:
                 if self._ignored_at(x, y):
                     self._ignored.add(button)
@@ -75,6 +86,7 @@ class Recorder:
                 click = Click(time=round(t, 3), x=int(round(x)), y=int(round(y)), button=button)
                 self._clicks.append(click)
                 self._open[button] = (click, t)
+                self._last_move = None  # don't miss the start of a drag
             else:
                 if button in self._ignored:
                     self._ignored.discard(button)
@@ -85,17 +97,27 @@ class Recorder:
                     click.hold = round(max(0.0, t - pressed_at), 3)
                     click.release_x, click.release_y = int(round(x)), int(round(y))
 
-    def on_move(self, x, y) -> None:
+    def on_move(self, x, y, when: Optional[float] = None) -> None:
         with self._lock:
-            if not (self.active and self._record_moves):
+            if not (self.active and (self._record_moves or self._open)):
                 return
-            t = self._clock() - self._t0
+            if not self._open and self._ignored_at(x, y):
+                return
+            t = self._time(when)
+            move = Move(time=round(t, 3), x=int(round(x)), y=int(round(y)))
             if self._last_move is not None and t - self._last_move < self._move_interval:
+                self._skipped = move
                 return
-            if self._ignored_at(x, y):
-                return
+            if self._skipped is not None and t - self._skipped.time >= self._move_interval:
+                self._keep_skipped()  # the pointer rested there
+            self._skipped = None
             self._last_move = t
-            self._moves.append(Move(time=round(t, 3), x=int(round(x)), y=int(round(y))))
+            self._moves.append(move)
+
+    def _keep_skipped(self) -> None:
+        if self._skipped is not None:
+            self._moves.append(self._skipped)
+            self._last_move, self._skipped = self._skipped.time, None
 
     def stop(self, screen: Optional[Tuple[int, int]] = None) -> Recording:
         with self._lock:
@@ -121,18 +143,16 @@ class Recorder:
 class MouseHook:
     """Feeds system-wide mouse events into a Recorder, using pynput."""
 
-    def __init__(self, recorder: Recorder, record_moves: bool = False):
+    def __init__(self, recorder: Recorder):
         self.recorder = recorder
-        self.record_moves = record_moves
         self._listener = None
 
     def start(self) -> None:
-        from pynput import mouse
-
-        options = {"on_click": self._on_click}
-        if self.record_moves:
-            options["on_move"] = self._on_move
-        self._listener = mouse.Listener(**options)
+        if sys.platform == "darwin":
+            from .mac import MouseListener as Listener
+        else:
+            from pynput.mouse import Listener
+        self._listener = Listener(on_click=self._on_click, on_move=self._on_move)
         self._listener.daemon = True
         self._listener.start()
         self._listener.wait()
@@ -143,7 +163,10 @@ class MouseHook:
             self._listener = None
 
     def _on_click(self, x, y, button, pressed, injected=False):
-        self.recorder.on_click(x, y, getattr(button, "name", ""), pressed)
+        self.recorder.on_click(x, y, getattr(button, "name", ""), pressed, self._when())
 
     def _on_move(self, x, y, injected=False):
-        self.recorder.on_move(x, y)
+        self.recorder.on_move(x, y, self._when())
+
+    def _when(self) -> Optional[float]:
+        return getattr(self._listener, "when", None)  # only the Mac's knows

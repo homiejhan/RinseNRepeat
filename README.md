@@ -88,9 +88,11 @@ For every click, RinseNRepeat records:
 - when, in seconds after you pressed F5,
 - whether it was a left or right click,
 - how long the button was held down,
-- where you let go of it.
+- where you let go of it, and for a drag, the way the pointer went.
 
-So a drag replays from where you pressed to where you let go. Without movement recording (see Settings), the pointer glides from one to the other in a straight line.
+So drags replay the way you made them. In recordings made before version 1.2.0, a drag has a path only if you recorded mouse movement. Otherwise the pointer glides from where you pressed to where you let go in a straight line.
+
+Between clicks, the pointer jumps to the next spot just before it clicks there. To have it follow the way you went, turn on **Also record mouse movement between clicks** in Settings.
 
 Clicks on RinseNRepeat's own window aren't recorded, so you can use its buttons without them ending up in your routine.
 
@@ -108,9 +110,9 @@ Each repetition replays your clicks with the same timing you recorded them, incl
 Click **⚙ Settings** in the RinseNRepeat window.
 
 - **Hotkeys**: click **Change**, then press the key or combination you want, such as F9 or Ctrl+Alt+R. Esc cancels. Plain letters and the space bar aren't allowed, because you need those for typing.
-- **Also record mouse movement**: records the pointer's path as well as the clicks. Turn it on for routines that need hovering (menus that open when you point at them), or drags that have to follow a path, such as drawing. It's off by default.
+- **Also record mouse movement between clicks**: turn it on for routines that need hovering, such as menus that open when you point at them, or if you want the pointer to go the way you went. It's off by default. Drags are always recorded with their path.
 - **Repeat ___ times / until I stop it**, and **Wait between repetitions**: what the Start prompt fills in for you.
-- **Playback speed**: 1x replays at the speed you recorded. 2x is twice as fast, 0.5x half as fast. Double and triple clicks keep their own pace in slow motion, so they still work. Sped up, separate clicks on one spot can come so close together that Windows and Linux take them for a double click. On a Mac they stay separate.
+- **Playback speed**: 1x replays at the speed you recorded. 2x is twice as fast, 0.5x half as fast. Double and triple clicks keep their own pace in slow motion, so they still work. Sped up, separate clicks on one spot can come so close together that Windows and Linux take them for a double click. On a Mac they stay separate. Sped-up drags still take at least 0.4 seconds (unless yours was quicker), so that other programs can keep up.
 - **Skip the wait before the first click of each repetition**: starts each repetition with its first click, instead of waiting as long as you did after pressing F5.
 - **Stop repeating when I move the mouse**: on by default, so you can take back control at any moment.
 - **Keep RinseNRepeat on top of other windows** and **Opacity**: how the window floats over your work.
@@ -142,7 +144,7 @@ Each recording is a JSON file in the `recordings` folder, named after the record
 }
 ```
 
-`time` is in seconds from the start of the recording, `x` and `y` are screen pixels, and `hold` is how many seconds the button stayed down. `release_x` and `release_y` are where the button was let go: the second click above is a drag. Recordings made before RinseNRepeat saved that don't have them, and replay lets go wherever the pointer is. `moves` is filled only when mouse movement recording is on.
+`time` is in seconds from the start of the recording, `x` and `y` are screen pixels, and `hold` is how many seconds the button stayed down. `release_x` and `release_y` are where the button was let go: the second click above is a drag. Recordings made before RinseNRepeat saved that don't have them, and replay lets go wherever the pointer is. `moves` is the pointer's path: during drags, and everywhere if you turned on recording mouse movement between clicks.
 
 The same folder holds `settings.json` and a log file, `rinsenrepeat.log`. Set the `RINSENREPEAT_HOME` environment variable to keep everything somewhere else.
 
@@ -155,13 +157,13 @@ The same folder holds `settings.json` and a log file, `rinsenrepeat.log`. Set th
 3. In RinseNRepeat, open **⚙ Settings**, click **Add recordings…** and pick the zip you downloaded. Click **Cancel** to close Settings.
 4. Press **F6**, choose **Test all** and click **Start**. Take your hand off the mouse.
 
-The Results table fills in as each test ends. A miss of up to 3 pixels and timing within 60 milliseconds pass. At other playback speeds, the page works out which speed you used. To test recording as well, use **Your own**, explained at the bottom of the page.
+The Results table fills in as each test ends. A miss of up to 3 pixels and timing within 60 milliseconds pass. At other playback speeds, the page works out which speed you used. To test recording as well, use **Your own**, explained at the bottom of the page. It also compares the path of your drags.
 
 ## Good to know
 
 - **RinseNRepeat replays positions, not what's on your screen.** Keep the windows you click in the same place, at the same size, with the same display resolution and scaling as when you recorded. If your screen size has changed since, the Start prompt warns you.
 - **Keep RinseNRepeat's window away from the spots your routine clicks.** It stays on top, so a replayed click that lands on it hits RinseNRepeat instead of what's underneath. Drag it to a corner.
-- **Typing and scrolling aren't recorded**, only left and right clicks (and movement, if you turn it on).
+- **Typing and scrolling aren't recorded**, only left and right clicks and drags (and the movement in between, if you turn it on).
 - **On Windows, the hotkeys are used up by RinseNRepeat**, so pressing F5 to stop recording won't also reload your browser. On macOS and Linux the key still reaches the app you're in. If that gets in the way, pick a combination your apps don't use, like Ctrl+Alt+R.
 
 ## Development
